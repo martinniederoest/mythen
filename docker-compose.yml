@@ -1,0 +1,17 @@
+# MythenApp allein betreiben, z. B. auf dem Mac mini:  docker compose up -d
+# Danach: http://localhost:8642 – erster Admin: docker compose exec mythen python -m app.cli create-admin <name>
+services:
+  mythen:
+    image: ghcr.io/martinniederoest/mythen:latest
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8642:8000"
+    environment:
+      # Lokal ohne HTTPS: Cookie auch über http erlauben. Hinter HTTPS (agadi.ch) auf true lassen.
+      MYTHEN_COOKIE_SECURE: "false"
+    volumes:
+      - mythen_data:/data
+
+volumes:
+  mythen_data:

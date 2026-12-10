@@ -1,0 +1,158 @@
+"""Accounts, passwords and login sessions.
+
+Roles: admin (everything incl. user management), editor (change data, Excel import), viewer (read only).
+Sessions are random tokens in an HttpOnly cookie; only their SHA-256 hash is stored.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import secrets
+import string
+import time
+from collections import defaultdict
+
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
+from fastapi import Depends, HTTPException, Request
+
+from . import db
+
+ROLES = ["admin", "editor", "viewer"]
+ROLE_RANK = {"viewer": 0, "editor": 1, "admin": 2}
+MIN_PASSWORD_LENGTH = 10
+SESSION_DAYS = int(os.environ.get("MYTHEN_SESSION_DAYS", "14"))
+COOKIE_NAME = "mythen_session"
+
+# Login throttling: at most MAX_FAILS failed attempts per username within WINDOW_S.
+MAX_FAILS = 5
+WINDOW_S = 15 * 60
+_fails: dict[str, list[float]] = defaultdict(list)
+
+_hasher = PasswordHasher()
+# Used to spend the same time on unknown usernames as on wrong passwords.
+_DUMMY_HASH = _hasher.hash("mythen-dummy-password")
+
+
+def hash_password(password: str) -> str:
+    return _hasher.hash(password)
+
+
+def verify_password(password_hash: str, password: str) -> bool:
+    try:
+        return _hasher.verify(password_hash, password)
+    except (VerificationError, InvalidHashError):
+        return False
+
+
+def check_password_rules(password: str) -> str | None:
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return f"Das Passwort braucht mindestens {MIN_PASSWORD_LENGTH} Zeichen."
+    if len(password) > 200:
+        return "Das Passwort ist zu lang."
+    return None
+
+
+def generate_password(length: int = 16) -> str:
+    alphabet = string.ascii_letters + string.digits
+    return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def is_throttled(username: str) -> bool:
+    now = time.time()
+    key = username.lower()
+    _fails[key] = [t for t in _fails[key] if now - t < WINDOW_S]
+    return len(_fails[key]) >= MAX_FAILS
+
+
+def record_fail(username: str) -> None:
+    _fails[username.lower()].append(time.time())
+
+
+def clear_fails(username: str) -> None:
+    _fails.pop(username.lower(), None)
+
+
+def authenticate(username: str, password: str):
+    with db.tx() as conn:
+        row = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+    if row is None or not row["active"]:
+        verify_password(_DUMMY_HASH, password)
+        return None
+    if not verify_password(row["password_hash"], password):
+        return None
+    return row
+
+
+def create_session(user_id: int) -> str:
+    token = secrets.token_urlsafe(32)
+    now = time.time()
+    with db.tx() as conn:
+        conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
+        conn.execute(
+            "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+            (_token_hash(token), user_id, now, now + SESSION_DAYS * 86400),
+        )
+        conn.execute("UPDATE users SET last_login = ? WHERE id = ?", (now, user_id))
+    return token
+
+
+def delete_session(token: str) -> None:
+    with db.tx() as conn:
+        conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_token_hash(token),))
+
+
+def delete_user_sessions(conn, user_id: int, keep_token: str | None = None) -> None:
+    if keep_token:
+        conn.execute(
+            "DELETE FROM sessions WHERE user_id = ? AND token_hash != ?", (user_id, _token_hash(keep_token))
+        )
+    else:
+        conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+
+
+def user_for_token(token: str | None):
+    if not token:
+        return None
+    with db.tx() as conn:
+        return conn.execute(
+            "SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id "
+            "WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1",
+            (_token_hash(token), time.time()),
+        ).fetchone()
+
+
+def current_user(request: Request):
+    user = user_for_token(request.cookies.get(COOKIE_NAME))
+    if user is None:
+        raise HTTPException(status_code=401, detail="Bitte anmelden.")
+    return user
+
+
+def require(role: str):
+    """Dependency: logged in, password already changed, and at least the given role."""
+
+    def dependency(user=Depends(current_user)):
+        if user["must_change_password"]:
+            raise HTTPException(status_code=403, detail="Bitte zuerst das Passwort ändern.")
+        if ROLE_RANK[user["role"]] < ROLE_RANK[role]:
+            raise HTTPException(status_code=403, detail="Dafür fehlt die Berechtigung.")
+        return user
+
+    return dependency
+
+
+def public_user(row) -> dict:
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "role": row["role"],
+        "mustChangePassword": bool(row["must_change_password"]),
+        "active": bool(row["active"]),
+        "createdAt": row["created_at"],
+        "lastLogin": row["last_login"],
+    }
