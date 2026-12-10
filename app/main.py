@@ -107,7 +107,9 @@ def logout(request: Request, response: Response):
 
 @app.get("/api/me")
 def me(user=Depends(auth.current_user)):
-    return auth.public_user(user)
+    with db.tx() as conn:
+        tenants = _tenants_for(conn, user)
+    return {**auth.public_user(user), "tenants": tenants}
 
 
 class PasswordIn(BaseModel):
@@ -134,38 +136,115 @@ def change_password(body: PasswordIn, request: Request, user=Depends(auth.curren
     return {"ok": True}
 
 
-# ---------------------------------------------------------------- dataset
+# ---------------------------------------------------------------- tenants (Mandanten)
 
-def _read_dataset(conn):
-    row = conn.execute("SELECT * FROM dataset WHERE id = 1").fetchone()
-    return row
+def _tenants_for(conn, user) -> list[dict]:
+    if user["is_superadmin"]:
+        rows = conn.execute("SELECT id, name, 'admin' AS role FROM tenants ORDER BY name COLLATE NOCASE").fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT t.id, t.name, m.role FROM tenants t JOIN memberships m ON m.tenant_id = t.id "
+            "WHERE m.user_id = ? ORDER BY t.name COLLATE NOCASE", (user["id"],)
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
-def _store_dataset(conn, data: dict, username: str, action: str, detail: str = "") -> int:
-    row = _read_dataset(conn)
+class TenantIn(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    sample: bool = False
+
+
+class TenantPatch(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+
+
+@app.get("/api/tenants")
+def list_tenants(user=Depends(auth.current_user)):
+    with db.tx() as conn:
+        tenants = _tenants_for(conn, user)
+        if user["is_superadmin"]:
+            for t in tenants:
+                t["members"] = conn.execute("SELECT COUNT(*) FROM memberships WHERE tenant_id = ?",
+                                            (t["id"],)).fetchone()[0]
+                t["createdAt"] = conn.execute("SELECT created_at FROM tenants WHERE id = ?",
+                                              (t["id"],)).fetchone()[0]
+    return tenants
+
+
+@app.post("/api/tenants", status_code=201)
+def create_tenant(body: TenantIn, user=Depends(auth.require_superadmin)):
+    name = body.name.strip()
+    with db.tx() as conn:
+        if conn.execute("SELECT 1 FROM tenants WHERE name = ?", (name,)).fetchone():
+            raise HTTPException(status_code=409, detail="Diesen Mandanten gibt es schon.")
+        tid = db.create_tenant(conn, name, sample=body.sample)
+        db.audit(conn, user["username"], "tenant_created", name + (" (mit Musterdaten)" if body.sample else ""), tid)
+    return {"id": tid, "name": name, "role": "admin"}
+
+
+@app.patch("/api/tenants/{tenant_id}")
+def rename_tenant(tenant_id: int, body: TenantPatch, user=Depends(auth.require_superadmin)):
+    name = body.name.strip()
+    with db.tx() as conn:
+        if conn.execute("SELECT 1 FROM tenants WHERE id = ?", (tenant_id,)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="Mandant nicht gefunden.")
+        if conn.execute("SELECT 1 FROM tenants WHERE name = ? AND id != ?", (name, tenant_id)).fetchone():
+            raise HTTPException(status_code=409, detail="Diesen Mandanten gibt es schon.")
+        conn.execute("UPDATE tenants SET name = ? WHERE id = ?", (name, tenant_id))
+        db.audit(conn, user["username"], "tenant_renamed", name, tenant_id)
+    return {"id": tenant_id, "name": name}
+
+
+@app.delete("/api/tenants/{tenant_id}")
+def delete_tenant(tenant_id: int, user=Depends(auth.require_superadmin)):
+    with db.tx() as conn:
+        row = conn.execute("SELECT * FROM tenants WHERE id = ?", (tenant_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Mandant nicht gefunden.")
+        members = [r["user_id"] for r in conn.execute("SELECT user_id FROM memberships WHERE tenant_id = ?",
+                                                       (tenant_id,))]
+        conn.execute("DELETE FROM tenants WHERE id = ?", (tenant_id,))
+        # Accounts that belonged only to this tenant go with it.
+        for uid in members:
+            _delete_if_orphan(conn, uid)
+        db.audit(conn, user["username"], "tenant_deleted", row["name"])
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- dataset (per tenant)
+
+def _read_dataset(conn, tenant_id: int):
+    return conn.execute("SELECT * FROM datasets WHERE tenant_id = ?", (tenant_id,)).fetchone()
+
+
+def _store_dataset(conn, access, data: dict, action: str, detail: str = "") -> int:
+    tid = access.tenant_id
+    row = _read_dataset(conn, tid)
     conn.execute(
-        "INSERT INTO dataset_history (ts, version, data, updated_by, replaced_by, action) VALUES (?, ?, ?, ?, ?, ?)",
-        (time.time(), row["version"], row["data"], row["updated_by"], username, action),
+        "INSERT INTO dataset_history (tenant_id, ts, version, data, updated_by, replaced_by, action) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (tid, time.time(), row["version"], row["data"], row["updated_by"], access.username, action),
     )
     conn.execute(
-        "DELETE FROM dataset_history WHERE id NOT IN (SELECT id FROM dataset_history ORDER BY id DESC LIMIT ?)",
-        (HISTORY_KEEP,),
+        "DELETE FROM dataset_history WHERE tenant_id = ? AND id NOT IN "
+        "(SELECT id FROM dataset_history WHERE tenant_id = ? ORDER BY id DESC LIMIT ?)",
+        (tid, tid, HISTORY_KEEP),
     )
     new_version = row["version"] + 1
     conn.execute(
-        "UPDATE dataset SET data = ?, version = ?, updated_at = ?, updated_by = ? WHERE id = 1",
-        (json.dumps(data, ensure_ascii=False), new_version, time.time(), username),
+        "UPDATE datasets SET data = ?, version = ?, updated_at = ?, updated_by = ? WHERE tenant_id = ?",
+        (json.dumps(data, ensure_ascii=False), new_version, time.time(), access.username, tid),
     )
-    db.audit(conn, username, action, detail)
+    db.audit(conn, access.username, action, detail, tid)
     return new_version
 
 
-@app.get("/api/data")
-def get_data(user=Depends(auth.require("viewer"))):
+@app.get("/api/t/{tenant_id}/data")
+def get_data(access=Depends(auth.require("viewer"))):
     with db.tx() as conn:
-        row = _read_dataset(conn)
+        row = _read_dataset(conn, access.tenant_id)
     return {"version": row["version"], "updatedAt": row["updated_at"], "updatedBy": row["updated_by"],
-            "data": json.loads(row["data"])}
+            "role": access.role, "data": model.normalize(json.loads(row["data"]))}
 
 
 class DataIn(BaseModel):
@@ -173,8 +252,8 @@ class DataIn(BaseModel):
     data: dict
 
 
-@app.put("/api/data")
-async def put_data(request: Request, user=Depends(auth.require("editor"))):
+@app.put("/api/t/{tenant_id}/data")
+async def put_data(request: Request, access=Depends(auth.require("editor"))):
     raw = await request.body()
     if len(raw) > model.MAX_DATASET_BYTES:
         raise HTTPException(status_code=413, detail="Die Daten sind zu gross.")
@@ -182,44 +261,58 @@ async def put_data(request: Request, user=Depends(auth.require("editor"))):
         body = DataIn.model_validate_json(raw)
     except Exception:
         raise HTTPException(status_code=422, detail="Ungültige Daten.")
-    errors = model.check_dataset(body.data)
+    errors = model.check_dataset(model.normalize(body.data))
     if errors:
         raise HTTPException(status_code=422, detail="; ".join(errors[:5]))
     with db.tx() as conn:
-        row = _read_dataset(conn)
+        row = _read_dataset(conn, access.tenant_id)
         if row["version"] != body.version:
             raise HTTPException(
                 status_code=409,
                 detail=f"Die Daten wurden inzwischen von {row['updated_by'] or 'jemand anderem'} geändert. "
                        "Bitte Seite neu laden.",
             )
-        version = _store_dataset(conn, body.data, user["username"], "data_saved")
+        version = _store_dataset(conn, access, body.data, "data_saved")
+    return {"version": version}
+
+
+@app.post("/api/t/{tenant_id}/sample")
+def load_sample(access=Depends(auth.require("editor"))):
+    from .sample import sample_dataset
+
+    with db.tx() as conn:
+        version = _store_dataset(conn, access, sample_dataset(), "sample_loaded")
     return {"version": version}
 
 
 # ---------------------------------------------------------------- Excel
 
-@app.get("/api/excel/template")
-def excel_template(user=Depends(auth.require("viewer"))):
+def _filename_part(name: str) -> str:
+    return "".join(c if c.isalnum() else "-" for c in name).strip("-").lower() or "mandant"
+
+
+@app.get("/api/t/{tenant_id}/excel/template")
+def excel_template(access=Depends(auth.require("viewer"))):
     return Response(excel.build_workbook(None), media_type=XLSX,
                     headers={"Content-Disposition": 'attachment; filename="mythen-vorlage.xlsx"'})
 
 
-@app.get("/api/excel/export")
-def excel_export(user=Depends(auth.require("viewer"))):
+@app.get("/api/t/{tenant_id}/excel/export")
+def excel_export(access=Depends(auth.require("viewer"))):
     with db.tx() as conn:
-        data = json.loads(_read_dataset(conn)["data"])
+        data = json.loads(_read_dataset(conn, access.tenant_id)["data"])
     stamp = time.strftime("%Y-%m-%d")
+    name = _filename_part(access.tenant["name"])
     return Response(excel.build_workbook(data), media_type=XLSX,
-                    headers={"Content-Disposition": f'attachment; filename="mythen-daten-{stamp}.xlsx"'})
+                    headers={"Content-Disposition": f'attachment; filename="mythen-{name}-{stamp}.xlsx"'})
 
 
-@app.post("/api/excel/import")
+@app.post("/api/t/{tenant_id}/excel/import")
 async def excel_import(
     file: UploadFile = File(...),
     apply: bool = Query(False),
     version: int | None = Query(None),
-    user=Depends(auth.require("editor")),
+    access=Depends(auth.require("editor")),
 ):
     content = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
@@ -229,43 +322,56 @@ async def excel_import(
            "counts": result.counts, "applied": False}
     if apply and result.data is not None:
         with db.tx() as conn:
-            row = _read_dataset(conn)
+            row = _read_dataset(conn, access.tenant_id)
             if version is not None and row["version"] != version:
                 raise HTTPException(status_code=409, detail="Die Daten wurden inzwischen geändert. Bitte neu prüfen.")
+            excel.keep_comments(json.loads(row["data"]), result.data)
             out["version"] = _store_dataset(
-                conn, result.data, user["username"], "excel_import",
+                conn, access, result.data, "excel_import",
                 f"{file.filename}: " + ", ".join(f"{k}={v}" for k, v in result.counts.items()),
             )
         out["applied"] = True
     return out
 
 
-# ---------------------------------------------------------------- history (admin)
+# ---------------------------------------------------------------- history (tenant admin)
 
-@app.get("/api/history")
-def history(user=Depends(auth.require("admin"))):
+@app.get("/api/t/{tenant_id}/history")
+def history(access=Depends(auth.require("admin"))):
     with db.tx() as conn:
         rows = conn.execute(
-            "SELECT id, ts, version, updated_by, replaced_by, action FROM dataset_history ORDER BY id DESC"
+            "SELECT id, ts, version, updated_by, replaced_by, action FROM dataset_history "
+            "WHERE tenant_id = ? ORDER BY id DESC", (access.tenant_id,)
         ).fetchall()
     return [dict(r) for r in rows]
 
 
-@app.post("/api/history/{history_id}/restore")
-def restore(history_id: int, user=Depends(auth.require("admin"))):
+@app.post("/api/t/{tenant_id}/history/{history_id}/restore")
+def restore(history_id: int, access=Depends(auth.require("admin"))):
     with db.tx() as conn:
-        row = conn.execute("SELECT * FROM dataset_history WHERE id = ?", (history_id,)).fetchone()
+        row = conn.execute("SELECT * FROM dataset_history WHERE id = ? AND tenant_id = ?",
+                           (history_id, access.tenant_id)).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Stand nicht gefunden.")
-        version = _store_dataset(conn, json.loads(row["data"]), user["username"], "restored",
-                                 f"Stand Version {row['version']}")
+        version = _store_dataset(conn, access, json.loads(row["data"]), "restored", f"Stand Version {row['version']}")
     return {"version": version}
 
 
-# ---------------------------------------------------------------- users (admin)
+@app.get("/api/t/{tenant_id}/audit")
+def tenant_audit(limit: int = Query(200, ge=1, le=1000), access=Depends(auth.require("admin"))):
+    with db.tx() as conn:
+        rows = conn.execute("SELECT ts, username, action, detail FROM audit WHERE tenant_id = ? "
+                            "ORDER BY id DESC LIMIT ?", (access.tenant_id, limit)).fetchall()
+    return [dict(r) for r in rows]
+
+
+# ---------------------------------------------------------------- users of a tenant (tenant admin)
+
+USERNAME_PATTERN = r"^[A-Za-z0-9._@-]+$"
+
 
 class UserIn(BaseModel):
-    username: str = Field(min_length=2, max_length=60, pattern=r"^[A-Za-z0-9._@-]+$")
+    username: str = Field(min_length=2, max_length=60, pattern=USERNAME_PATTERN)
     role: str
 
 
@@ -280,50 +386,105 @@ def _check_role(role: str) -> None:
         raise HTTPException(status_code=422, detail="Unbekannte Rolle.")
 
 
-def _admins_left(conn, excluding: int) -> int:
+def _delete_if_orphan(conn, user_id: int) -> None:
+    row = conn.execute("SELECT is_superadmin FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row and not row["is_superadmin"] and conn.execute(
+            "SELECT 1 FROM memberships WHERE user_id = ?", (user_id,)).fetchone() is None:
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+
+
+def _can_manage_account(conn, caller, target) -> bool:
+    """Password reset and locking act on the whole account. A tenant admin may do that only for accounts that
+    belong to no tenant where the caller is not admin - otherwise they could take over access to other tenants."""
+    if caller["is_superadmin"]:
+        return True
+    if target["is_superadmin"]:
+        return False
+    for m in conn.execute("SELECT tenant_id FROM memberships WHERE user_id = ?", (target["id"],)):
+        if auth.tenant_role(conn, caller, m["tenant_id"]) != "admin":
+            return False
+    return True
+
+
+def _other_admins(conn, tenant_id: int, excluding: int) -> int:
     return conn.execute(
-        "SELECT COUNT(*) FROM users WHERE role = 'admin' AND active = 1 AND id != ?", (excluding,)
+        "SELECT COUNT(*) FROM memberships m JOIN users u ON u.id = m.user_id "
+        "WHERE m.tenant_id = ? AND m.role = 'admin' AND u.active = 1 AND u.id != ?", (tenant_id, excluding)
     ).fetchone()[0]
 
 
-@app.get("/api/users")
-def list_users(user=Depends(auth.require("admin"))):
+def _member(conn, tenant_id: int, user_id: int):
+    row = conn.execute(
+        "SELECT u.*, m.role AS member_role FROM users u JOIN memberships m ON m.user_id = u.id "
+        "WHERE m.tenant_id = ? AND u.id = ?", (tenant_id, user_id)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Benutzer nicht gefunden.")
+    return row
+
+
+def _member_out(row, extra: dict | None = None) -> dict:
+    return {**auth.public_user(row), "role": row["member_role"], **(extra or {})}
+
+
+@app.get("/api/t/{tenant_id}/users")
+def list_users(access=Depends(auth.require("admin"))):
     with db.tx() as conn:
-        rows = conn.execute("SELECT * FROM users ORDER BY username COLLATE NOCASE").fetchall()
-    return [auth.public_user(r) for r in rows]
+        rows = conn.execute(
+            "SELECT u.*, m.role AS member_role FROM users u JOIN memberships m ON m.user_id = u.id "
+            "WHERE m.tenant_id = ? ORDER BY u.username COLLATE NOCASE", (access.tenant_id,)
+        ).fetchall()
+        return [_member_out(r, {"canManageAccount": _can_manage_account(conn, access.user, r)}) for r in rows]
 
 
-@app.post("/api/users", status_code=201)
-def create_user(body: UserIn, user=Depends(auth.require("admin"))):
+@app.post("/api/t/{tenant_id}/users", status_code=201)
+def create_user(body: UserIn, access=Depends(auth.require("admin"))):
     _check_role(body.role)
-    password = auth.generate_password()
+    tid = access.tenant_id
     with db.tx() as conn:
-        if conn.execute("SELECT 1 FROM users WHERE username = ?", (body.username,)).fetchone():
-            raise HTTPException(status_code=409, detail="Diesen Benutzernamen gibt es schon.")
-        cur = conn.execute(
-            "INSERT INTO users (username, password_hash, role, must_change_password, active, created_at) "
-            "VALUES (?, ?, ?, 1, 1, ?)",
-            (body.username, auth.hash_password(password), body.role, time.time()),
-        )
-        db.audit(conn, user["username"], "user_created", f"{body.username} ({body.role})")
-        row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
-    # The one-time password is shown once to the admin and must be changed at the first login.
-    return {**auth.public_user(row), "oneTimePassword": password}
+        existing = conn.execute("SELECT * FROM users WHERE username = ?", (body.username,)).fetchone()
+        extra = {}
+        if existing is not None:
+            # Only a system admin may add an existing account to another tenant.
+            if not access.user["is_superadmin"]:
+                raise HTTPException(status_code=409, detail="Diesen Benutzernamen gibt es schon.")
+            if conn.execute("SELECT 1 FROM memberships WHERE user_id = ? AND tenant_id = ?",
+                            (existing["id"], tid)).fetchone():
+                raise HTTPException(status_code=409, detail="Der Benutzer gehört schon zu diesem Mandanten.")
+            user_id = existing["id"]
+        else:
+            password = auth.generate_password()
+            user_id = conn.execute(
+                "INSERT INTO users (username, password_hash, is_superadmin, must_change_password, active, created_at) "
+                "VALUES (?, ?, 0, 1, 1, ?)",
+                (body.username, auth.hash_password(password), time.time()),
+            ).lastrowid
+            # The one-time password is shown once to the admin and must be changed at the first login.
+            extra["oneTimePassword"] = password
+        conn.execute("INSERT INTO memberships (user_id, tenant_id, role) VALUES (?, ?, ?)", (user_id, tid, body.role))
+        db.audit(conn, access.username, "user_created" if existing is None else "member_added",
+                 f"{body.username} ({body.role})", tid)
+        return _member_out(_member(conn, tid, user_id), extra)
 
 
-@app.patch("/api/users/{user_id}")
-def update_user(user_id: int, body: UserPatch, user=Depends(auth.require("admin"))):
+@app.patch("/api/t/{tenant_id}/users/{user_id}")
+def update_user(user_id: int, body: UserPatch, access=Depends(auth.require("admin"))):
+    tid = access.tenant_id
     out = {}
     with db.tx() as conn:
-        target = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-        if target is None:
-            raise HTTPException(status_code=404, detail="Benutzer nicht gefunden.")
+        target = _member(conn, tid, user_id)
+        if user_id == access.user["id"] and (body.role is not None or body.active is False):
+            raise HTTPException(status_code=400, detail="Die eigene Rolle oder Sperre kann man nicht selbst ändern.")
         demotes = (body.role is not None and body.role != "admin") or body.active is False
-        if target["role"] == "admin" and demotes and _admins_left(conn, user_id) == 0:
-            raise HTTPException(status_code=400, detail="Es muss mindestens ein aktiver Admin bleiben.")
+        if target["member_role"] == "admin" and demotes and _other_admins(conn, tid, user_id) == 0 \
+                and not access.user["is_superadmin"]:
+            raise HTTPException(status_code=400, detail="Es muss mindestens ein aktiver Admin im Mandanten bleiben.")
+        if (body.active is not None or body.resetPassword) and not _can_manage_account(conn, access.user, target):
+            raise HTTPException(status_code=403, detail="Dieses Konto gehört auch zu anderen Mandanten. "
+                                                        "Sperren oder Passwort zurücksetzen kann nur ein Systemadmin.")
         if body.role is not None:
             _check_role(body.role)
-            conn.execute("UPDATE users SET role = ? WHERE id = ?", (body.role, user_id))
+            conn.execute("UPDATE memberships SET role = ? WHERE user_id = ? AND tenant_id = ?", (body.role, user_id, tid))
         if body.active is not None:
             conn.execute("UPDATE users SET active = ? WHERE id = ?", (int(body.active), user_id))
             if not body.active:
@@ -334,32 +495,118 @@ def update_user(user_id: int, body: UserPatch, user=Depends(auth.require("admin"
                          (auth.hash_password(password), user_id))
             auth.delete_user_sessions(conn, user_id)
             out["oneTimePassword"] = password
-        db.audit(conn, user["username"], "user_updated",
+        db.audit(conn, access.username, "user_updated",
+                 f"{target['username']}: " + json.dumps(body.model_dump(exclude_none=True)), tid)
+        return _member_out(_member(conn, tid, user_id), out)
+
+
+@app.delete("/api/t/{tenant_id}/users/{user_id}")
+def remove_user(user_id: int, access=Depends(auth.require("admin"))):
+    tid = access.tenant_id
+    if user_id == access.user["id"]:
+        raise HTTPException(status_code=400, detail="Man kann sich nicht selbst entfernen.")
+    with db.tx() as conn:
+        target = _member(conn, tid, user_id)
+        if target["member_role"] == "admin" and _other_admins(conn, tid, user_id) == 0 \
+                and not access.user["is_superadmin"]:
+            raise HTTPException(status_code=400, detail="Es muss mindestens ein aktiver Admin im Mandanten bleiben.")
+        conn.execute("DELETE FROM memberships WHERE user_id = ? AND tenant_id = ?", (user_id, tid))
+        _delete_if_orphan(conn, user_id)
+        db.audit(conn, access.username, "user_removed", target["username"], tid)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- all accounts (system admin)
+
+class AccountPatch(BaseModel):
+    isSuperadmin: bool | None = None
+    active: bool | None = None
+    resetPassword: bool = False
+
+
+@app.get("/api/admin/users")
+def all_users(user=Depends(auth.require_superadmin)):
+    with db.tx() as conn:
+        rows = conn.execute("SELECT * FROM users ORDER BY username COLLATE NOCASE").fetchall()
+        out = []
+        for r in rows:
+            tenants = conn.execute(
+                "SELECT t.id, t.name, m.role FROM memberships m JOIN tenants t ON t.id = m.tenant_id "
+                "WHERE m.user_id = ? ORDER BY t.name COLLATE NOCASE", (r["id"],)
+            ).fetchall()
+            out.append({**auth.public_user(r), "tenants": [dict(t) for t in tenants]})
+    return out
+
+
+@app.post("/api/admin/users", status_code=201)
+def create_superadmin(body: UserIn, user=Depends(auth.require_superadmin)):
+    """New account without tenant; body.role 'admin' makes it a system admin."""
+    password = auth.generate_password()
+    with db.tx() as conn:
+        if conn.execute("SELECT 1 FROM users WHERE username = ?", (body.username,)).fetchone():
+            raise HTTPException(status_code=409, detail="Diesen Benutzernamen gibt es schon.")
+        if body.role != "admin":
+            raise HTTPException(status_code=422, detail="Ohne Mandant nur als Systemadmin möglich.")
+        uid = conn.execute(
+            "INSERT INTO users (username, password_hash, is_superadmin, must_change_password, active, created_at) "
+            "VALUES (?, ?, 1, 1, 1, ?)", (body.username, auth.hash_password(password), time.time())
+        ).lastrowid
+        db.audit(conn, user["username"], "superadmin_created", body.username)
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+    return {**auth.public_user(row), "tenants": [], "oneTimePassword": password}
+
+
+@app.patch("/api/admin/users/{user_id}")
+def update_account(user_id: int, body: AccountPatch, user=Depends(auth.require_superadmin)):
+    out = {}
+    with db.tx() as conn:
+        target = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        if target is None:
+            raise HTTPException(status_code=404, detail="Benutzer nicht gefunden.")
+        if user_id == user["id"] and (body.isSuperadmin is False or body.active is False):
+            raise HTTPException(status_code=400, detail="Das eigene Konto kann man nicht selbst herabstufen oder sperren.")
+        if body.isSuperadmin is not None:
+            conn.execute("UPDATE users SET is_superadmin = ? WHERE id = ?", (int(body.isSuperadmin), user_id))
+        if body.active is not None:
+            conn.execute("UPDATE users SET active = ? WHERE id = ?", (int(body.active), user_id))
+            if not body.active:
+                auth.delete_user_sessions(conn, user_id)
+        if body.resetPassword:
+            password = auth.generate_password()
+            conn.execute("UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?",
+                         (auth.hash_password(password), user_id))
+            auth.delete_user_sessions(conn, user_id)
+            out["oneTimePassword"] = password
+        if body.isSuperadmin is False:
+            _delete_if_orphan(conn, user_id)
+        db.audit(conn, user["username"], "account_updated",
                  f"{target['username']}: " + json.dumps(body.model_dump(exclude_none=True)))
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row is None:
+        return {"deleted": True}
     return {**auth.public_user(row), **out}
 
 
-@app.delete("/api/users/{user_id}")
-def delete_user(user_id: int, user=Depends(auth.require("admin"))):
+@app.delete("/api/admin/users/{user_id}")
+def delete_account(user_id: int, user=Depends(auth.require_superadmin)):
     if user_id == user["id"]:
         raise HTTPException(status_code=400, detail="Das eigene Konto kann nicht gelöscht werden.")
     with db.tx() as conn:
         target = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         if target is None:
             raise HTTPException(status_code=404, detail="Benutzer nicht gefunden.")
-        if target["role"] == "admin" and _admins_left(conn, user_id) == 0:
-            raise HTTPException(status_code=400, detail="Es muss mindestens ein aktiver Admin bleiben.")
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
         db.audit(conn, user["username"], "user_deleted", target["username"])
     return {"ok": True}
 
 
-@app.get("/api/audit")
-def audit_log(limit: int = Query(200, ge=1, le=1000), user=Depends(auth.require("admin"))):
+@app.get("/api/admin/audit")
+def audit_log(limit: int = Query(200, ge=1, le=1000), user=Depends(auth.require_superadmin)):
     with db.tx() as conn:
-        rows = conn.execute("SELECT ts, username, action, detail FROM audit ORDER BY id DESC LIMIT ?",
-                            (limit,)).fetchall()
+        rows = conn.execute(
+            "SELECT a.ts, a.username, a.action, a.detail, t.name AS tenant FROM audit a "
+            "LEFT JOIN tenants t ON t.id = a.tenant_id ORDER BY a.id DESC LIMIT ?", (limit,)
+        ).fetchall()
     return [dict(r) for r in rows]
 
 

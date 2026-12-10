@@ -3,13 +3,13 @@ import { el, formatDate } from '../helpers.js';
 import { notify } from '../notify.js';
 
 const ROLE_LABELS = { admin: 'Admin', editor: 'Bearbeiter', viewer: 'Leser' };
-const ROLE_HINT = 'Admin: alles inkl. Benutzerverwaltung · Bearbeiter: Daten ändern und Excel hochladen · Leser: nur ansehen';
+const ROLE_HINT = 'Rollen gelten je Mandant. Admin: alles inkl. Benutzer und Verlauf · Bearbeiter: Daten ändern und Excel hochladen · Leser: nur ansehen';
 
 function fmtTs(ts) {
   return ts ? formatDate(new Date(ts * 1000).toISOString()) : '–';
 }
 
-function showPassword(host, username, password) {
+export function showPassword(host, username, password) {
   host.innerHTML = '';
   host.appendChild(el('div', { class: 'one-time-password' }, [
     el('p', {}, [`Einmalpasswort für `, el('strong', { text: username }), ':']),
@@ -19,10 +19,10 @@ function showPassword(host, username, password) {
   ]));
 }
 
-export function createUsersView(me) {
+export function createUsersView(me, tenantName) {
   return function render(container) {
     const wrapper = el('div', { class: 'view' });
-    wrapper.appendChild(el('h2', { text: 'Benutzer' }));
+    wrapper.appendChild(el('h2', { text: `Benutzer – ${tenantName}` }));
     wrapper.appendChild(el('p', { class: 'hint', text: ROLE_HINT }));
     const notice = el('div');
     const listHost = el('div');
@@ -34,9 +34,10 @@ export function createUsersView(me) {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
-        const created = await api.post('users', { username: nameInput.value.trim(), role: roleSelect.value });
+        const created = await api.post(api.t('users'), { username: nameInput.value.trim(), role: roleSelect.value });
         nameInput.value = '';
-        showPassword(notice, created.username, created.oneTimePassword);
+        if (created.oneTimePassword) showPassword(notice, created.username, created.oneTimePassword);
+        else notify(`${created.username} wurde dem Mandanten hinzugefügt.`, 'success');
         load();
       } catch (err) {
         notify(err.message, 'error');
@@ -48,7 +49,7 @@ export function createUsersView(me) {
 
     async function patch(u, body, success) {
       try {
-        const res = await api.patch(`users/${u.id}`, body);
+        const res = await api.patch(api.t(`users/${u.id}`), body);
         if (res.oneTimePassword) showPassword(notice, u.username, res.oneTimePassword);
         if (success) notify(success, 'success');
         load();
@@ -61,7 +62,7 @@ export function createUsersView(me) {
     async function load() {
       let users;
       try {
-        users = await api.get('users');
+        users = await api.get(api.t('users'));
       } catch (err) {
         notify(err.message, 'error');
         return;
@@ -72,19 +73,20 @@ export function createUsersView(me) {
         roleSel.value = u.role;
         roleSel.addEventListener('change', () => patch(u, { role: roleSel.value }, 'Rolle geändert.'));
         const isMe = u.id === me.id;
+        roleSel.disabled = isMe;
         return el('tr', { class: u.active ? '' : 'inactive' }, [
           el('td', { text: u.username + (isMe ? ' (du)' : '') }),
           el('td', {}, [roleSel]),
           el('td', { text: u.active ? (u.mustChangePassword ? 'Einmalpasswort offen' : 'aktiv') : 'gesperrt' }),
           el('td', { text: fmtTs(u.lastLogin) }),
           el('td', {}, [
-            el('button', { class: 'btn small', text: 'Passwort zurücksetzen', onclick: () => {
+            !u.canManageAccount ? el('span', { class: 'hint', text: 'Konto auch in anderen Mandanten' }) : el('button', { class: 'btn small', text: 'Passwort zurücksetzen', onclick: () => {
               if (confirm(`Neues Einmalpasswort für ${u.username} erzeugen? Bestehende Anmeldungen werden beendet.`)) patch(u, { resetPassword: true });
             } }),
-            isMe ? null : el('button', { class: 'btn small', text: u.active ? 'Sperren' : 'Entsperren', onclick: () => patch(u, { active: !u.active }) }),
-            isMe ? null : el('button', { class: 'btn small danger', text: 'Löschen', onclick: async () => {
-              if (!confirm(`Benutzer ${u.username} löschen?`)) return;
-              try { await api.del(`users/${u.id}`); load(); } catch (err) { notify(err.message, 'error'); }
+            isMe || !u.canManageAccount ? null : el('button', { class: 'btn small', text: u.active ? 'Sperren' : 'Entsperren', onclick: () => patch(u, { active: !u.active }) }),
+            isMe ? null : el('button', { class: 'btn small danger', text: 'Entfernen', onclick: async () => {
+              if (!confirm(`${u.username} aus diesem Mandanten entfernen? Gehört das Konto zu keinem anderen Mandanten, wird es gelöscht.`)) return;
+              try { await api.del(api.t(`users/${u.id}`)); load(); } catch (err) { notify(err.message, 'error'); }
             } })
           ])
         ]);
@@ -99,14 +101,17 @@ export function createUsersView(me) {
   };
 }
 
-const ACTION_LABELS = {
+export const ACTION_LABELS = {
+  sample_loaded: 'Musterdaten geladen', member_added: 'Zum Mandanten hinzugefügt', user_removed: 'Aus Mandant entfernt',
+  tenant_created: 'Mandant angelegt', tenant_renamed: 'Mandant umbenannt', tenant_deleted: 'Mandant gelöscht',
+  superadmin_created: 'Systemadmin angelegt', account_updated: 'Konto geändert',
   data_saved: 'Daten geändert', excel_import: 'Excel-Import', restored: 'Stand wiederhergestellt',
   login: 'Anmeldung', login_failed: 'Fehlgeschlagene Anmeldung', password_changed: 'Passwort geändert',
   password_reset: 'Passwort zurückgesetzt', user_created: 'Benutzer angelegt', user_updated: 'Benutzer geändert',
   user_deleted: 'Benutzer gelöscht'
 };
 
-function fmtDateTime(ts) {
+export function fmtDateTime(ts) {
   return new Intl.DateTimeFormat('de-CH', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(ts * 1000));
 }
 
@@ -122,7 +127,7 @@ export function createHistoryView(store) {
 
     async function load() {
       try {
-        const [history, audit] = await Promise.all([api.get('history'), api.get('audit?limit=200')]);
+        const [history, audit] = await Promise.all([api.get(api.t('history')), api.get(api.t('audit?limit=200'))]);
         historyHost.innerHTML = '';
         historyHost.appendChild(el('table', { class: 'data-table' }, [
           el('thead', {}, [el('tr', {}, ['Ersetzt am', 'Version', 'Stand von', 'Ersetzt durch', 'Anlass', ''].map((h) => el('th', { text: h })))]),
@@ -135,7 +140,7 @@ export function createHistoryView(store) {
             el('td', {}, [el('button', { class: 'btn small', text: 'Wiederherstellen', onclick: async () => {
               if (!confirm(`Stand Version ${h.version} wiederherstellen? Alle Daten werden ersetzt.`)) return;
               try {
-                await api.post(`history/${h.id}/restore`);
+                await api.post(api.t(`history/${h.id}/restore`));
                 await store.init();
                 notify('Stand wiederhergestellt.', 'success');
                 load();

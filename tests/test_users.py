@@ -1,45 +1,109 @@
 from .conftest import client_for
 
 
-def test_only_admin_manages_users(clients):
+def test_only_admins_manage_users(clients):
+    a = clients["A"]
     for role in ("editor", "viewer"):
-        assert clients[role].get("/api/users").status_code == 403
-        assert clients[role].post("/api/users", json={"username": "x1", "role": "viewer"}).status_code == 403
+        assert clients[role].get(f"/api/t/{a}/users").status_code == 403
+        assert clients[role].post(f"/api/t/{a}/users", json={"username": "x1", "role": "viewer"}).status_code == 403
+    for role in ("admin", "editor", "viewer", "badmin"):
+        assert clients[role].get("/api/admin/users").status_code == 403
 
 
-def test_create_login_reset_lock_delete(clients):
-    admin, main = clients["admin"], clients["main"]
-    r = admin.post("/api/users", json={"username": "anna", "role": "editor"})
+def test_tenant_admin_lifecycle(clients):
+    admin, main, a = clients["admin"], clients["main"], clients["A"]
+    r = admin.post(f"/api/t/{a}/users", json={"username": "anna", "role": "editor"})
     assert r.status_code == 201
     created = r.json()
-    assert created["mustChangePassword"] and len(created["oneTimePassword"]) >= 12
-    assert admin.post("/api/users", json={"username": "ANNA", "role": "editor"}).status_code == 409
-    assert admin.post("/api/users", json={"username": "bad name", "role": "editor"}).status_code == 422
-    assert admin.post("/api/users", json={"username": "bob", "role": "chef"}).status_code == 422
+    assert created["role"] == "editor" and created["mustChangePassword"] and len(created["oneTimePassword"]) >= 12
+    assert admin.post(f"/api/t/{a}/users", json={"username": "ANNA", "role": "editor"}).status_code == 409
+    assert admin.post(f"/api/t/{a}/users", json={"username": "badmin", "role": "viewer"}).status_code == 409
+    assert admin.post(f"/api/t/{a}/users", json={"username": "bad name", "role": "editor"}).status_code == 422
+    assert admin.post(f"/api/t/{a}/users", json={"username": "bob", "role": "chef"}).status_code == 422
+    listing = admin.get(f"/api/t/{a}/users").json()
+    assert {u["username"] for u in listing} == {"admin", "editor", "viewer", "anna"}
 
     anna = client_for(main, "anna", created["oneTimePassword"])
-    assert anna.get("/api/me").json()["username"] == "anna"
-
-    reset = admin.patch(f"/api/users/{created['id']}", json={"resetPassword": True}).json()
+    assert anna.get("/api/me").json()["tenants"][0]["role"] == "editor"
+    reset = admin.patch(f"/api/t/{a}/users/{created['id']}", json={"resetPassword": True}).json()
     assert anna.get("/api/me").status_code == 401
-    anna = client_for(main, "anna", reset["oneTimePassword"])
-
-    assert admin.patch(f"/api/users/{created['id']}", json={"role": "viewer"}).json()["role"] == "viewer"
-    assert admin.patch(f"/api/users/{created['id']}", json={"role": "boss"}).status_code == 422
-    admin.patch(f"/api/users/{created['id']}", json={"active": False})
-    assert anna.get("/api/me").status_code == 401
+    client_for(main, "anna", reset["oneTimePassword"])
+    assert admin.patch(f"/api/t/{a}/users/{created['id']}", json={"role": "viewer"}).json()["role"] == "viewer"
+    assert admin.patch(f"/api/t/{a}/users/{created['id']}", json={"role": "boss"}).status_code == 422
+    admin.patch(f"/api/t/{a}/users/{created['id']}", json={"active": False})
     assert anna.post("/api/login", json={"username": "anna", "password": reset["oneTimePassword"]}).status_code == 401
+    assert admin.delete(f"/api/t/{a}/users/{created['id']}").status_code == 200
+    assert admin.delete(f"/api/t/{a}/users/{created['id']}").status_code == 404
+    assert admin.patch(f"/api/t/{a}/users/9999", json={"active": True}).status_code == 404
+    assert "anna" not in {u["username"] for u in clients["root"].get("/api/admin/users").json()}
 
-    assert admin.delete(f"/api/users/{created['id']}").status_code == 200
-    assert admin.delete(f"/api/users/{created['id']}").status_code == 404
-    assert admin.patch("/api/users/9999", json={"active": True}).status_code == 404
+
+def test_tenant_admin_cannot_touch_other_tenants_users(clients):
+    admin, root, a, b = clients["admin"], clients["root"], clients["A"], clients["B"]
+    badmin_id = next(u["id"] for u in root.get("/api/admin/users").json() if u["username"] == "badmin")
+    assert admin.patch(f"/api/t/{a}/users/{badmin_id}", json={"resetPassword": True}).status_code == 404
+    # shared account: member of A (viewer) and B -> admin of A may change the role in A, but not reset or lock
+    assert root.post(f"/api/t/{a}/users", json={"username": "badmin", "role": "viewer"}).status_code == 201
+    assert admin.patch(f"/api/t/{a}/users/{badmin_id}", json={"role": "editor"}).status_code == 200
+    assert admin.patch(f"/api/t/{a}/users/{badmin_id}", json={"resetPassword": True}).status_code == 403
+    assert admin.patch(f"/api/t/{a}/users/{badmin_id}", json={"active": False}).status_code == 403
+    shared = next(u for u in admin.get(f"/api/t/{a}/users").json() if u["username"] == "badmin")
+    assert shared["canManageAccount"] is False
+    # removing from A keeps the account (still in B)
+    assert admin.delete(f"/api/t/{a}/users/{badmin_id}").status_code == 200
+    assert clients["badmin"].get(f"/api/t/{b}/data").status_code == 200
+    assert root.post(f"/api/t/{a}/users", json={"username": "root", "role": "viewer"}).status_code == 201
+    root_id = next(u["id"] for u in admin.get(f"/api/t/{a}/users").json() if u["username"] == "root")
+    assert admin.patch(f"/api/t/{a}/users/{root_id}", json={"resetPassword": True}).status_code == 403
 
 
-def test_last_admin_protected(clients):
-    admin = clients["admin"]
+def test_last_admin_and_self_protected(clients):
+    admin, a = clients["admin"], clients["A"]
     me = admin.get("/api/me").json()
-    assert admin.delete(f"/api/users/{me['id']}").status_code == 400
-    assert admin.patch(f"/api/users/{me['id']}", json={"role": "editor"}).status_code == 400
-    assert admin.patch(f"/api/users/{me['id']}", json={"active": False}).status_code == 400
-    second = admin.post("/api/users", json={"username": "admin2", "role": "admin"}).json()
-    assert admin.patch(f"/api/users/{second['id']}", json={"role": "editor"}).status_code == 200
+    assert admin.delete(f"/api/t/{a}/users/{me['id']}").status_code == 400
+    assert admin.patch(f"/api/t/{a}/users/{me['id']}", json={"role": "editor"}).status_code == 400
+    assert admin.patch(f"/api/t/{a}/users/{me['id']}", json={"active": False}).status_code == 400
+    second = admin.post(f"/api/t/{a}/users", json={"username": "admin2", "role": "admin"}).json()
+    assert admin.patch(f"/api/t/{a}/users/{second['id']}", json={"role": "editor"}).status_code == 200
+    # the only tenant admin cannot be removed by root either? root may (system admin keeps access)
+    root = clients["root"]
+    assert root.patch(f"/api/t/{a}/users/{me['id']}", json={"role": "editor"}).status_code == 200
+
+
+def test_last_admin_rule_for_tenant_admins(clients):
+    root, a = clients["root"], clients["A"]
+    ed_id = next(u["id"] for u in root.get(f"/api/t/{a}/users").json() if u["username"] == "editor")
+    admin_id = next(u["id"] for u in root.get(f"/api/t/{a}/users").json() if u["username"] == "admin")
+    root.patch(f"/api/t/{a}/users/{ed_id}", json={"role": "admin"})
+    editor = clients["editor"]
+    assert editor.patch(f"/api/t/{a}/users/{admin_id}", json={"role": "viewer"}).status_code == 200
+    root.patch(f"/api/t/{a}/users/{admin_id}", json={"role": "admin"})
+    root.patch(f"/api/t/{a}/users/{admin_id}", json={"active": False})
+    assert editor.delete(f"/api/t/{a}/users/{admin_id}").status_code == 200  # inactive admin does not count
+    assert clients["badmin"].delete(f"/api/t/{clients['B']}/users/{ed_id}").status_code == 404
+
+
+def test_superadmin_accounts(clients):
+    root, main = clients["root"], clients["main"]
+    users = root.get("/api/admin/users").json()
+    editor = next(u for u in users if u["username"] == "editor")
+    assert editor["tenants"][0]["name"] == "Firma A"
+    new = root.post("/api/admin/users", json={"username": "chef", "role": "admin"})
+    assert new.status_code == 201 and new.json()["isSuperadmin"]
+    assert root.post("/api/admin/users", json={"username": "chef", "role": "admin"}).status_code == 409
+    assert root.post("/api/admin/users", json={"username": "x2", "role": "viewer"}).status_code == 422
+    chef = client_for(main, "chef", new.json()["oneTimePassword"])
+    assert chef.get("/api/me").json()["isSuperadmin"]
+    me = root.get("/api/me").json()
+    assert root.patch(f"/api/admin/users/{me['id']}", json={"isSuperadmin": False}).status_code == 400
+    assert root.patch(f"/api/admin/users/{me['id']}", json={"active": False}).status_code == 400
+    assert root.delete(f"/api/admin/users/{me['id']}").status_code == 400
+    r = root.patch(f"/api/admin/users/{editor['id']}", json={"resetPassword": True, "isSuperadmin": True})
+    assert r.json()["isSuperadmin"] and r.json()["oneTimePassword"]
+    root.patch(f"/api/admin/users/{editor['id']}", json={"isSuperadmin": False, "active": False})
+    assert root.patch(f"/api/admin/users/{new.json()['id']}", json={"isSuperadmin": False}).json() == {"deleted": True}
+    assert root.patch("/api/admin/users/9999", json={"active": True}).status_code == 404
+    assert root.delete(f"/api/admin/users/{editor['id']}").status_code == 200
+    assert root.delete(f"/api/admin/users/{editor['id']}").status_code == 404
+    log = root.get("/api/admin/audit").json()
+    assert any(e["action"] == "superadmin_created" for e in log)

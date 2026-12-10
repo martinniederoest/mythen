@@ -7,14 +7,25 @@ Hervorgegangen aus [mythenapp](https://github.com/martinniederoest/mythenapp) (S
 localStorage). Neu:
 
 - **Server mit gemeinsamer Datenbank** (SQLite) statt Browser-Speicher – alle sehen dieselben Daten.
-- **Benutzerverwaltung** mit Rollen: *Admin* (alles inkl. Benutzer, Verlauf), *Bearbeiter* (Daten ändern, Excel
-  hochladen), *Leser* (nur ansehen). Neue Konten bekommen ein Einmalpasswort, das bei der ersten Anmeldung geändert
+- **Mandanten:** jeder Mandant hat eigene Daten, eigenen Verlauf und eigene Benutzer; Umschalten in der Seitenleiste.
+  Der Mandant **Muster AG** zeigt alle Bereiche und alle Attribute mit Beispieldaten (fiktiver Netzbetreiber);
+  «Musterdaten laden» füllt jeden Mandanten damit.
+- **Benutzerverwaltung** mit Rollen je Mandant: *Admin* (alles inkl. Benutzer, Verlauf), *Bearbeiter* (Daten ändern,
+  Excel hochladen), *Leser* (nur ansehen). *Systemadmins* verwalten Mandanten und sehen alle Konten. Neue Konten bekommen ein Einmalpasswort, das bei der ersten Anmeldung geändert
   werden muss. Fehlversuche werden gebremst (5 je 15 Minuten).
 - **Excel:** leere Vorlage (mit Anleitung und Auswahllisten) und aktuelle Daten herunterladen; ausgefüllte Datei
   hochladen → die App prüft alles und zeigt Fehler mit Blatt und Zeile → *Übernehmen* ersetzt die Daten.
 - **Verlauf:** die letzten 50 Datenstände bleiben erhalten und lassen sich wiederherstellen; Protokoll aller
   Anmeldungen und Änderungen.
 - Gleichzeitige Änderungen werden erkannt (Versionsnummer), nichts wird still überschrieben.
+- **Abgleich mit SAP LeanIX (Datenversion 2):** zusätzliche Bereiche *Strategische Ziele*, *Prozesse & Wertströme*,
+  *Organisationen*, *Plattformen*, *Schnittstellen*, *Datenobjekte*, *Technologie-Kategorien*; Zusatzattribute
+  (Betriebsart, Nutzende, Prozesse/Organisationen/Plattform je Applikation, Technologie-Kategorie, -Bewertung und
+  Hersteller je Komponente, Budget je Projekt); auf jedem Objekt Verantwortlich, Rechenschaftspflichtig, Tags und
+  Kommentare. *Inventar & Suche* über alle Typen, *Steckbrief* je Objekt mit Vollständigkeit und allen Verweisen.
+  Reports: *Dashboard*, *Schnittstellen-Landkarte*, *Portfolio-Bubble-Chart*, *Datenqualität*, *Nutzungs-Matrix*,
+  *Strategie-Übersicht*. Alle neuen Bereiche sind in der Excel-Vorlage; Kommentare bleiben beim Excel-Import erhalten.
+  Daten der Version 1 werden beim Laden automatisch ergänzt.
 
 ## Wo sie läuft
 
@@ -26,7 +37,7 @@ localStorage). Neu:
 ## Lokal starten
 
 ```bash
-./scripts/start-local.sh create-admin martin   # zeigt ein Einmalpasswort
+./scripts/start-local.sh create-admin martin   # Systemadmin, zeigt ein Einmalpasswort
 ./scripts/start-local.sh                       # http://localhost:8642
 ```
 
@@ -34,7 +45,14 @@ Tests: `python -m pytest -q` (nach `pip install -r requirements.txt -r requireme
 
 ## Aufbau
 
-- `app/` – FastAPI-Server: `main.py` (API), `auth.py` (Konten, Sitzungen), `excel.py` (Import/Export), `db.py`, `cli.py`
+- `app/` – FastAPI-Server: `main.py` (API, Mandanten unter `api/t/<id>/…`), `auth.py` (Konten, Rollen, Sitzungen),
+  `excel.py` (Import/Export), `sample.py` (Musterdaten), `db.py` (Schema und Migration), `cli.py`
 - `web/` – Browser-App (Vanilla JS, ohne Build). `js/store.js` hält die Daten und speichert über `api/data`.
 - `tests/` – API-, Rechte- und Excel-Tests.
 - Docker-Image: `ghcr.io/martinniederoest/mythen`, gebaut von `.github/workflows/ci.yml`.
+
+## Datenbank-Migration
+
+Beim Start bringt die App ältere Datenbanken selbst auf den neuen Stand (`PRAGMA user_version`). Aus der Version ohne
+Mandanten wird der Mandant **Standard** mit allen bisherigen Daten, Benutzern und dem Verlauf; bisherige Admins werden
+Systemadmins. Der Mandant **Muster AG** kommt einmalig dazu und darf gelöscht werden.

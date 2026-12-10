@@ -7,9 +7,9 @@ from app import excel
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
-def upload(client, content, apply=False):
+def upload(client, content, apply=False, tenant=1):
     files = {"file": ("daten.xlsx", content, XLSX)}
-    return client.post(f"/api/excel/import{'?apply=true' if apply else ''}", files=files)
+    return client.post(f"/api/t/{tenant}/excel/import{'?apply=true' if apply else ''}", files=files)
 
 
 def demo_dataset():
@@ -56,15 +56,80 @@ def strip_zielbild_ids(data):
     return data
 
 
+def assert_contains(parsed: dict, original: dict):
+    """Every attribute of the original objects survives export -> import (new fields may be added)."""
+    for key, items in original.items():
+        if key == "version":
+            continue
+        got = {i["id"]: i for i in parsed[key]} if key != "zielbilder" else None
+        if got is None:
+            continue
+        assert len(parsed[key]) == len(items), key
+        for item in items:
+            for attr, value in item.items():
+                if attr == "comments":
+                    continue
+                assert got[item["id"]].get(attr) == value, (key, item.get("name"), attr)
+
+
 def test_roundtrip_keeps_everything():
     data = demo_dataset()
     result = excel.parse_workbook(excel.build_workbook(data))
     assert result.errors == []
-    assert strip_zielbild_ids(result.data) == strip_zielbild_ids(demo_dataset())
+    assert_contains(result.data, demo_dataset())
+    assert strip_zielbild_ids(result.data)["zielbilder"] == strip_zielbild_ids(demo_dataset())["zielbilder"]
+    assert result.data["version"] == 2
+    for key in ("objectives", "processes", "organizations", "platforms", "interfaces", "dataObjects", "techCategories"):
+        assert result.data[key] == []
+
+
+def test_sample_roundtrip_keeps_every_attribute():
+    from app.sample import sample_dataset
+    data = sample_dataset()
+    result = excel.parse_workbook(excel.build_workbook(data))
+    assert result.errors == [] and result.warnings == []
+    assert_contains(result.data, data)
+
+
+def test_tags_and_responsible_columns():
+    content = _sheet_with({"Applikationen": [{"Name": "App X", "Tags": "Cloud; Kern; Cloud",
+                                              "Verantwortlich": "Anna", "Betriebsart": "saas"}]})
+    result = excel.parse_workbook(content)
+    assert result.errors == []
+    app = result.data["applications"][0]
+    assert app["tags"] == ["Cloud", "Kern"] and app["responsible"] == "Anna" and app["hostingType"] == "SaaS"
+
+
+def test_interface_needs_both_applications_and_no_self_loop():
+    content = _sheet_with({
+        "Applikationen": [{"Name": "A"}, {"Name": "B"}],
+        "Schnittstellen": [{"Name": "ok", "Liefernde Applikation": "A", "Beziehende Applikation": "B"},
+                           {"Name": "selbst", "Liefernde Applikation": "A", "Beziehende Applikation": "A"},
+                           {"Name": "halb", "Liefernde Applikation": "A"}],
+    })
+    errors = " | ".join(excel.parse_workbook(content).errors)
+    assert "verbindet eine Applikation mit sich selbst" in errors
+    assert "'Beziehende Applikation' ist leer" in errors
+
+
+def test_hierarchy_cycle_in_new_sheets():
+    content = _sheet_with({"Prozesse": [{"Name": "P1", "Übergeordnet": "P2"}, {"Name": "P2", "Übergeordnet": "P1"}]})
+    assert any("Prozesse: Kreis" in e for e in excel.parse_workbook(content).errors)
+
+
+def test_import_keeps_comments(clients):
+    ed, a = clients["editor"], clients["A"]
+    data = demo_dataset()
+    data["applications"][0]["comments"] = [{"id": "k", "author": "editor", "ts": "2026-12-10T10:00:00Z", "text": "Hallo"}]
+    assert ed.put(f"/api/t/{a}/data", json={"version": 1, "data": data}).status_code == 200
+    applied = upload(ed, excel.build_workbook(data), apply=True, tenant=a).json()
+    assert applied["applied"]
+    apps = {x["id"]: x for x in ed.get(f"/api/t/{a}/data").json()["data"]["applications"]}
+    assert apps["a1"]["comments"][0]["text"] == "Hallo"
 
 
 def test_template_has_all_sheets(clients):
-    r = clients["viewer"].get("/api/excel/template")
+    r = clients["viewer"].get(f"/api/t/{clients['A']}/excel/template")
     assert r.status_code == 200 and r.headers["content-type"] == XLSX
     wb = load_workbook(io.BytesIO(r.content))
     for sheet in excel.SHEETS:
@@ -81,14 +146,14 @@ def test_template_import_is_empty_but_valid():
 def test_check_then_apply(clients):
     ed = clients["editor"]
     content = excel.build_workbook(demo_dataset())
-    check = upload(ed, content).json()
+    check = upload(ed, content, tenant=clients["A"]).json()
     assert check["ok"] and not check["applied"] and check["counts"]["applications"] == 2
-    assert ed.get("/api/data").json()["version"] == 1
-    applied = upload(ed, content, apply=True).json()
+    assert ed.get(f"/api/t/{clients['A']}/data").json()["version"] == 1
+    applied = upload(ed, content, apply=True, tenant=clients["A"]).json()
     assert applied["applied"] and applied["version"] == 2
-    data = ed.get("/api/data").json()["data"]
+    data = ed.get(f"/api/t/{clients['A']}/data").json()["data"]
     assert {a["name"] for a in data["applications"]} == {"CRM", "CRM Next"}
-    assert any(a["action"] == "excel_import" for a in clients["admin"].get("/api/audit").json())
+    assert any(a["action"] == "excel_import" for a in clients["admin"].get(f"/api/t/{clients['A']}/audit").json())
 
 
 def _sheet_with(rows_by_sheet):
@@ -113,13 +178,13 @@ def test_errors_are_reported_and_nothing_applied(clients):
         "Risiken": [{"Titel": "R", "Betrifft Typ": "application", "Betrifft": "Unbekannt"}],
         "Zielbilder": [{"Zielbild": "Z", "Capability": "Fehlt"}],
     })
-    res = upload(clients["editor"], content, apply=True).json()
+    res = upload(clients["editor"], content, apply=True, tenant=clients["A"]).json()
     assert not res["ok"] and not res["applied"]
     text = "\n".join(res["errors"])
     for needle in ("mehrfach", "Gibts nicht", "Lebendig", "zwischen 1 und 5", "keine Zahl", "kein Datum",
                    "'Fehlt' nicht gefunden", "'Name' ist leer", "Betrifft 'Unbekannt'", "Zielbilder, Zeile 2"):
         assert needle in text, needle
-    assert clients["editor"].get("/api/data").json()["version"] == 1
+    assert clients["editor"].get(f"/api/t/{clients['A']}/data").json()["version"] == 1
 
 
 def test_lenient_formats():
@@ -149,12 +214,12 @@ def test_missing_sheet_warns_and_bad_file(clients):
     wb.active.append(["Nur App"])
     buf = io.BytesIO()
     wb.save(buf)
-    res = upload(clients["editor"], buf.getvalue()).json()
+    res = upload(clients["editor"], buf.getvalue(), tenant=clients["A"]).json()
     assert res["ok"] and any("Capabilities" in w for w in res["warnings"])
-    bad = upload(clients["editor"], b"kein excel").json()
+    bad = upload(clients["editor"], b"kein excel", tenant=clients["A"]).json()
     assert not bad["ok"] and "keine gültige Excel" in bad["errors"][0]
 
 
 def test_upload_size_limit(clients, monkeypatch):
     monkeypatch.setattr(clients["main"], "MAX_UPLOAD_BYTES", 10)
-    assert upload(clients["editor"], b"x" * 100).status_code == 413
+    assert upload(clients["editor"], b"x" * 100, tenant=clients["A"]).status_code == 413

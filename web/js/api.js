@@ -29,7 +29,18 @@ async function request(method, path, { json, form } = {}) {
   return payload;
 }
 
+let tenantId = null;
+
+// Paths below api/t/<mandant>/ for the currently selected tenant.
+function t(path) {
+  if (tenantId === null) throw new Error('Kein Mandant gewählt.');
+  return `t/${tenantId}/${path}`;
+}
+
 export const api = {
+  setTenant(id) { tenantId = id; },
+  tenant: () => tenantId,
+  t,
   get: (path) => request('GET', path),
   post: (path, json) => request('POST', path, { json: json ?? {} }),
   put: (path, json) => request('PUT', path, { json }),
