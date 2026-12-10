@@ -24,9 +24,21 @@ import { render as renderVendors } from './views/vendors.js';
 import { render as renderSegments } from './views/segments.js';
 import { render as renderManagementOverview } from './views/managementOverview.js';
 import { render as renderEpics } from './views/epics.js';
+import { FACT_SHEETS } from './schema.js';
+import { createFactSheetView, renderInventory, renderItem } from './views/factsheet.js';
+import {
+  renderDashboard, renderInterfaceMap, renderPortfolio, renderDataQuality, renderUsageMatrix, renderStrategy
+} from './views/reports.js';
+
+function sheetView(collection) {
+  return createFactSheetView(FACT_SHEETS.find((f) => f.collection === collection));
+}
 
 function registerRoutes(user, tenant) {
+  router.register('/dashboard', renderDashboard, 'Dashboard', 'Management');
   router.register('/management-roadmap', renderManagementOverview, 'Management-Roadmap', 'Management');
+  router.register('/inventory', renderInventory, 'Inventar & Suche', 'Management', { prefix: true });
+  router.register('/item', renderItem, 'Steckbrief', 'Management', { prefix: true, hidden: true });
 
   router.register('/', renderCapabilityMap, 'Capability Map', 'Kern');
   router.register('/applications', renderApplications, 'Applications', 'Kern');
@@ -37,13 +49,26 @@ function registerRoutes(user, tenant) {
   router.register('/roadmap', renderRoadmap, 'Roadmap', 'Kern');
   router.register('/zielbild', renderZielbild, 'Zielbild', 'Kern');
 
+  router.register('/objectives', sheetView('objectives'), 'Strategische Ziele', 'Strategie & Geschäft');
+  router.register('/strategy', renderStrategy, 'Strategie-Übersicht', 'Strategie & Geschäft');
+  router.register('/processes', sheetView('processes'), 'Prozesse & Wertströme', 'Strategie & Geschäft');
+  router.register('/organizations', sheetView('organizations'), 'Organisationen', 'Strategie & Geschäft');
+  router.register('/usage-matrix', renderUsageMatrix, 'Nutzungs-Matrix', 'Strategie & Geschäft');
+
   router.register('/time-matrix', renderTimeMatrix, 'TIME Matrix', 'Portfolio (APM)');
   router.register('/criticality', renderCriticality, 'Geschäftskritikalität', 'Portfolio (APM)');
   router.register('/redundancy', renderRedundancy, 'Redundanz-Analyse', 'Portfolio (APM)');
+  router.register('/portfolio', renderPortfolio, 'Portfolio-Bubble-Chart', 'Portfolio (APM)');
+  router.register('/platforms', sheetView('platforms'), 'Plattformen', 'Portfolio (APM)');
+
+  router.register('/interfaces', sheetView('interfaces'), 'Schnittstellen', 'Integration & Daten');
+  router.register('/interface-map', renderInterfaceMap, 'Schnittstellen-Landkarte', 'Integration & Daten');
+  router.register('/data-objects', sheetView('dataObjects'), 'Datenobjekte', 'Integration & Daten');
 
   router.register('/obsolescence', renderComponents, 'Obsoleszenz-Radar', 'Technologie & Risiko (TRM)');
   router.register('/risks', renderRisks, 'Sicherheit & Risiken', 'Technologie & Risiko (TRM)');
   router.register('/dependencies', renderDependencies, 'Abhängigkeits-Analyse', 'Technologie & Risiko (TRM)');
+  router.register('/tech-categories', sheetView('techCategories'), 'Technologie-Kategorien', 'Technologie & Risiko (TRM)');
 
   router.register('/alignment', renderAlignment, 'Strategische Ausrichtung', 'Projekte (PPM)');
 
@@ -52,6 +77,7 @@ function registerRoutes(user, tenant) {
   router.register('/vendors', renderVendors, 'Vendor Management', 'Vendoren');
 
   if (tenant) router.register('/excel', createExcelView(tenant.role), 'Excel Import/Export', 'Daten');
+  router.register('/data-quality', renderDataQuality, 'Datenqualität', 'Daten');
   router.register('/password', (c) => renderPasswordForm(c, { onDone: () => notify('Passwort geändert.', 'success') }), 'Passwort ändern', 'Konto');
   if (tenant && tenant.role === 'admin') {
     router.register('/users', createUsersView(user, tenant.name), 'Benutzer', 'Administration');
@@ -99,6 +125,7 @@ async function boot() {
   }
   if (tenant) {
     api.setTenant(tenant.id);
+    store.setUser(user.username);
     await store.init();
   }
   authHost.hidden = true;

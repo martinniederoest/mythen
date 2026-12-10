@@ -56,11 +56,76 @@ def strip_zielbild_ids(data):
     return data
 
 
+def assert_contains(parsed: dict, original: dict):
+    """Every attribute of the original objects survives export -> import (new fields may be added)."""
+    for key, items in original.items():
+        if key == "version":
+            continue
+        got = {i["id"]: i for i in parsed[key]} if key != "zielbilder" else None
+        if got is None:
+            continue
+        assert len(parsed[key]) == len(items), key
+        for item in items:
+            for attr, value in item.items():
+                if attr == "comments":
+                    continue
+                assert got[item["id"]].get(attr) == value, (key, item.get("name"), attr)
+
+
 def test_roundtrip_keeps_everything():
     data = demo_dataset()
     result = excel.parse_workbook(excel.build_workbook(data))
     assert result.errors == []
-    assert strip_zielbild_ids(result.data) == strip_zielbild_ids(demo_dataset())
+    assert_contains(result.data, demo_dataset())
+    assert strip_zielbild_ids(result.data)["zielbilder"] == strip_zielbild_ids(demo_dataset())["zielbilder"]
+    assert result.data["version"] == 2
+    for key in ("objectives", "processes", "organizations", "platforms", "interfaces", "dataObjects", "techCategories"):
+        assert result.data[key] == []
+
+
+def test_sample_roundtrip_keeps_every_attribute():
+    from app.sample import sample_dataset
+    data = sample_dataset()
+    result = excel.parse_workbook(excel.build_workbook(data))
+    assert result.errors == [] and result.warnings == []
+    assert_contains(result.data, data)
+
+
+def test_tags_and_responsible_columns():
+    content = _sheet_with({"Applikationen": [{"Name": "App X", "Tags": "Cloud; Kern; Cloud",
+                                              "Verantwortlich": "Anna", "Betriebsart": "saas"}]})
+    result = excel.parse_workbook(content)
+    assert result.errors == []
+    app = result.data["applications"][0]
+    assert app["tags"] == ["Cloud", "Kern"] and app["responsible"] == "Anna" and app["hostingType"] == "SaaS"
+
+
+def test_interface_needs_both_applications_and_no_self_loop():
+    content = _sheet_with({
+        "Applikationen": [{"Name": "A"}, {"Name": "B"}],
+        "Schnittstellen": [{"Name": "ok", "Liefernde Applikation": "A", "Beziehende Applikation": "B"},
+                           {"Name": "selbst", "Liefernde Applikation": "A", "Beziehende Applikation": "A"},
+                           {"Name": "halb", "Liefernde Applikation": "A"}],
+    })
+    errors = " | ".join(excel.parse_workbook(content).errors)
+    assert "verbindet eine Applikation mit sich selbst" in errors
+    assert "'Beziehende Applikation' ist leer" in errors
+
+
+def test_hierarchy_cycle_in_new_sheets():
+    content = _sheet_with({"Prozesse": [{"Name": "P1", "Übergeordnet": "P2"}, {"Name": "P2", "Übergeordnet": "P1"}]})
+    assert any("Prozesse: Kreis" in e for e in excel.parse_workbook(content).errors)
+
+
+def test_import_keeps_comments(clients):
+    ed, a = clients["editor"], clients["A"]
+    data = demo_dataset()
+    data["applications"][0]["comments"] = [{"id": "k", "author": "editor", "ts": "2026-12-10T10:00:00Z", "text": "Hallo"}]
+    assert ed.put(f"/api/t/{a}/data", json={"version": 1, "data": data}).status_code == 200
+    applied = upload(ed, excel.build_workbook(data), apply=True, tenant=a).json()
+    assert applied["applied"]
+    apps = {x["id"]: x for x in ed.get(f"/api/t/{a}/data").json()["data"]["applications"]}
+    assert apps["a1"]["comments"][0]["text"] == "Hallo"
 
 
 def test_template_has_all_sheets(clients):

@@ -28,7 +28,7 @@ REF_SEP = re.compile(r"[;\n]")
 class Col:
     header: str
     key: str  # attribute of the object; "lifecycleDates.planned" for nested values
-    kind: str = "text"  # text | date | number | int | enum | ref | refs
+    kind: str = "text"  # text | date | number | int | enum | ref | refs | list (Texte mit ";")
     required: bool = False
     options: list[str] | None = None  # enum values
     target: str | None = None  # collection for ref/refs
@@ -58,6 +58,9 @@ SHEETS: list[Sheet] = [
     Sheet("Komponenten", "components", [
         Col("Name", "name", required=True),
         Col("Kategorie", "category", "enum", options=model.COMPONENT_CATEGORIES, default="Database"),
+        Col("Technologie-Kategorie", "techCategoryId", "ref", target="techCategories", default=None),
+        Col("Technologie-Bewertung", "resolution", "enum", options=model.TECH_RESOLUTIONS, default=""),
+        Col("Hersteller", "vendorId", "ref", target="vendors", default=None),
         Col("EOL-Datum", "eolDate", "date"),
         Col("EOS-Datum", "eosDate", "date"),
         Col("Risiko-Notizen", "riskNotes"),
@@ -87,13 +90,19 @@ SHEETS: list[Sheet] = [
         Col("Vendoren", "vendorIds", "refs", target="vendors", default=[]),
         Col("Komponenten", "componentIds", "refs", target="components", default=[]),
         Col("Segment", "segmentId", "ref", target="segments", default=None),
-    ], hint="Mehrere Capabilities, Vendoren oder Komponenten mit ';' trennen."),
+        Col("Betriebsart", "hostingType", "enum", options=model.HOSTING_TYPES, default=""),
+        Col("Anzahl Nutzende", "userCount", "int", default=None, min=0),
+        Col("Unterstützte Prozesse", "processIds", "refs", target="processes", default=[]),
+        Col("Nutzende Organisationen", "organizationIds", "refs", target="organizations", default=[]),
+        Col("Plattform", "platformId", "ref", target="platforms", default=None),
+    ], hint="Mehrere Capabilities, Vendoren, Komponenten, Prozesse oder Organisationen mit ';' trennen."),
     Sheet("Projekte", "projects", [
         Col("Name", "name", required=True),
         Col("Beschreibung", "description"),
         Col("Status", "status", "enum", options=model.PROJECT_STATUSES, default="Planned"),
         Col("Start", "startDate", "date"),
         Col("Ende", "endDate", "date"),
+        Col("Budget", "budget", "number", default=None, min=0),
         Col("Capabilities", "capabilityIds", "refs", target="capabilities", default=[]),
         Col("Applikationen", "applicationIds", "refs", target="applications", default=[]),
         Col("Strategischer Wert", "strategicValue", "enum", options=model.STRATEGIC_VALUES, default="Medium"),
@@ -116,7 +125,68 @@ SHEETS: list[Sheet] = [
         Col("Betrifft Typ", "targetType", "enum", options=model.RISK_TARGET_TYPES, default="component"),
         Col("Betrifft", "targetId", "text"),  # name of an application or component, resolved by targetType
     ], name_key="title", hint="'Betrifft Typ' ist application oder component, 'Betrifft' der Name."),
+    Sheet("Ziele", "objectives", [
+        Col("Name", "name", required=True),
+        Col("Beschreibung", "description"),
+        Col("Messgrösse (KPI)", "kpi"),
+        Col("Zieldatum", "targetDate", "date"),
+        Col("Status", "status", "enum", options=model.OBJECTIVE_STATUSES, default="Geplant"),
+        Col("Fortschritt (%)", "progress", "int", default=None, min=0, max=100),
+        Col("Capabilities", "capabilityIds", "refs", target="capabilities", default=[]),
+        Col("Projekte", "projectIds", "refs", target="projects", default=[]),
+    ], hint="Strategische Ziele mit Capabilities und Projekten, die darauf einzahlen."),
+    Sheet("Prozesse", "processes", [
+        Col("Name", "name", required=True),
+        Col("Art", "type", "enum", options=model.PROCESS_TYPES, default="Prozess"),
+        Col("Übergeordnet", "parentId", "ref", target="processes", default=None),
+        Col("Beschreibung", "description"),
+        Col("Capabilities", "capabilityIds", "refs", target="capabilities", default=[]),
+    ], hint="Geschäftsprozesse, Wertströme und Customer Journeys."),
+    Sheet("Organisationen", "organizations", [
+        Col("Name", "name", required=True),
+        Col("Art", "type", "enum", options=model.ORGANIZATION_TYPES, default="Abteilung"),
+        Col("Übergeordnet", "parentId", "ref", target="organizations", default=None),
+        Col("Beschreibung", "description"),
+        Col("Mitarbeitende", "headcount", "int", default=None, min=0),
+    ], hint="Geschäftsbereiche, Abteilungen, Teams, Regionen."),
+    Sheet("Plattformen", "platforms", [
+        Col("Name", "name", required=True),
+        Col("Beschreibung", "description"),
+        Col("Lifecycle-Status", "lifecycleStatus", "enum", options=model.LIFECYCLE_STATUSES, default="Active"),
+    ], hint="Gruppierung von Applikationen (Zuordnung im Blatt Applikationen, Spalte 'Plattform')."),
+    Sheet("Technologie-Kategorien", "techCategories", [
+        Col("Name", "name", required=True),
+        Col("Übergeordnet", "parentId", "ref", target="techCategories", default=None),
+        Col("Beschreibung", "description"),
+    ], hint="Gliederung des Tech-Stacks (Zuordnung im Blatt Komponenten)."),
+    Sheet("Datenobjekte", "dataObjects", [
+        Col("Name", "name", required=True),
+        Col("Übergeordnet", "parentId", "ref", target="dataObjects", default=None),
+        Col("Klassifizierung", "classification", "enum", options=model.DATA_CLASSIFICATIONS, default="Intern"),
+        Col("Personendaten", "personalData", "enum", options=model.YES_NO, default="Nein"),
+        Col("Beschreibung", "description"),
+    ], hint="Fachliche Datenobjekte mit Schutzbedarf."),
+    Sheet("Schnittstellen", "interfaces", [
+        Col("Name", "name", required=True),
+        Col("Liefernde Applikation", "providerApplicationId", "ref", target="applications", required=True),
+        Col("Beziehende Applikation", "consumerApplicationId", "ref", target="applications", required=True),
+        Col("Datenobjekte", "dataObjectIds", "refs", target="dataObjects", default=[]),
+        Col("Technologie", "technology", "enum", options=model.INTERFACE_TECHNOLOGIES, default="REST"),
+        Col("Häufigkeit", "frequency", "enum", options=model.INTERFACE_FREQUENCIES, default="Täglich"),
+        Col("Kritikalität", "businessCriticality", "enum", options=model.CRITICALITY_LEVELS, default="Medium"),
+        Col("Komponenten", "componentIds", "refs", target="components", default=[]),
+        Col("Beschreibung", "description"),
+    ], hint="Datenflüsse zwischen Applikationen (Namen aus dem Blatt Applikationen)."),
 ]
+
+# Felder, die jedes Blatt zusätzlich hat (wie die Steckbriefe in der App).
+COMMON_COLS = [
+    Col("Verantwortlich", "responsible"),
+    Col("Rechenschaftspflichtig", "accountable"),
+    Col("Tags", "tags", "list", default=[]),
+]
+for _sheet in SHEETS:
+    _sheet.cols.extend(COMMON_COLS)
 
 ZIELBILD_SHEET = "Zielbilder"
 ZIELBILD_COLS = ["Zielbild", "Zieldatum", "Capability", "Applikation", "Notiz"]
@@ -198,6 +268,8 @@ def build_workbook(data: dict | None) -> bytes:
                 elif col.kind == "refs":
                     names = _names(data, col.target)
                     value = "; ".join(names[i] for i in (value or []) if i in names)
+                elif col.kind == "list":
+                    value = "; ".join(str(v) for v in (value or []))
                 elif col.kind == "date" and value:
                     value = _to_date(value) or value
                 row.append(value if value is not None else "")
@@ -401,6 +473,11 @@ def parse_workbook(content: bytes) -> ImportResult:
                         value = match or col.default
                     else:
                         value = col.default
+                elif col.kind == "list":
+                    value = []
+                    for part in REF_SEP.split(text):
+                        if part.strip() and part.strip() not in value:
+                            value.append(part.strip())
                 elif col.kind in ("ref", "refs"):
                     refs[col.key] = text
                     value = None if col.kind == "ref" else []
@@ -448,10 +525,16 @@ def parse_workbook(content: bytes) -> ImportResult:
                             ids.append(found)
                 item[key] = ids
 
-    _check_capability_cycles(data, result)
+    for coll, title in (("capabilities", "Capabilities"), ("processes", "Prozesse"),
+                        ("organizations", "Organisationen"), ("dataObjects", "Datenobjekte"),
+                        ("techCategories", "Technologie-Kategorien")):
+        _check_cycles(data, coll, title, result)
     for app in data.get("applications", []):
         if app.get("successorApplicationId") == app["id"]:
             result.error(f"Applikationen: '{app['name']}' kann nicht ihr eigener Nachfolger sein.")
+    for iface in data.get("interfaces", []):
+        if iface.get("providerApplicationId") and iface.get("providerApplicationId") == iface.get("consumerApplicationId"):
+            result.error(f"Schnittstellen: '{iface['name']}' verbindet eine Applikation mit sich selbst.")
 
     data["zielbilder"] = _parse_zielbilder(wb, name_maps, result)
 
@@ -466,15 +549,25 @@ def parse_workbook(content: bytes) -> ImportResult:
     return result
 
 
-def _check_capability_cycles(data: dict, result: ImportResult) -> None:
-    parents = {c["id"]: c.get("parentId") for c in data.get("capabilities", [])}
-    names = {c["id"]: c.get("name", "") for c in data.get("capabilities", [])}
+def keep_comments(old: dict, new: dict) -> None:
+    """Comments are not part of the Excel file: keep them for objects whose ID is still there."""
+    for key in model.COLLECTIONS:
+        old_comments = {i.get("id"): i.get("comments") for i in old.get(key, []) or []
+                        if isinstance(i, dict) and i.get("comments")}
+        for item in new.get(key, []) or []:
+            if item.get("id") in old_comments and not item.get("comments"):
+                item["comments"] = old_comments[item["id"]]
+
+
+def _check_cycles(data: dict, collection: str, title: str, result: ImportResult) -> None:
+    parents = {c["id"]: c.get("parentId") for c in data.get(collection, [])}
+    names = {c["id"]: c.get("name", "") for c in data.get(collection, [])}
     for start in parents:
         seen = set()
         cur = start
         while cur:
             if cur in seen:
-                result.error(f"Capabilities: Kreis in der Hierarchie bei '{names.get(start)}'.")
+                result.error(f"{title}: Kreis in der Hierarchie bei '{names.get(start)}'.")
                 return
             seen.add(cur)
             cur = parents.get(cur)
