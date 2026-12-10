@@ -350,3 +350,38 @@ def test_process_import_conflict_when_data_changed(clients, monkeypatch):
     monkeypatch.setattr(excel, "parse_workbook", parse_then_change)
     r = ed.post(f"/api/t/{a}/excel/processes/import?apply=true", files={"file": ("p.xlsx", content, XLSX)})
     assert r.status_code == 409
+
+
+def test_process_excel_with_realistic_volume():
+    """10 Prozesse auf Ebene 1, 50 auf Ebene 2, 200 auf Ebene 3: Export und Import bleiben vollständig und schnell."""
+    import time as _time
+
+    from app import sample
+    data = sample.sample_dataset()
+    caps = [c["id"] for c in data["capabilities"]]
+    data["processes"] = []
+    n = 0
+    for a in range(1, 11):
+        data["processes"].append({"id": f"p{a}", "name": f"Prozess {a:02d}", "type": "Prozess", "capabilityIds": []})
+        for b in range(1, 6):
+            data["processes"].append({"id": f"p{a}-{b}", "name": f"Prozess {a}.{b}", "type": "Prozess",
+                                      "parentId": f"p{a}", "capabilityIds": [caps[n % len(caps)]]})
+            n += 1
+            for c in range(1, 5):
+                data["processes"].append({"id": f"p{a}-{b}-{c}", "name": f"Prozess {a}.{b}.{c}", "type": "Prozess",
+                                          "parentId": f"p{a}-{b}",
+                                          "capabilityIds": [caps[n % len(caps)], caps[(n + 3) % len(caps)]]})
+                n += 1
+    start = _time.monotonic()
+    content = excel.build_workbook(data, only=["processes"])
+    result = excel.parse_workbook(content, only=["processes"], base=data)
+    assert _time.monotonic() - start < 10
+    assert not result.errors
+    procs = result.data["processes"]
+    assert len(procs) == 260
+    by_name = {p["name"]: p for p in procs}
+    depths = excel._depths(procs)
+    levels = [sum(1 for p in procs if depths.get(p["id"]) == lv) for lv in (1, 2, 3)]
+    assert levels == [10, 50, 200]
+    assert by_name["Prozess 10.5.4"]["parentId"] == by_name["Prozess 10.5"]["id"]
+    assert len(by_name["Prozess 3.2.1"]["capabilityIds"]) == 2

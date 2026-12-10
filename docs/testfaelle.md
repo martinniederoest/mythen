@@ -73,6 +73,7 @@ wenn beide Teile grün sind.
 | test_process_file_has_only_process_sheet, test_process_export_in_tree_order_with_level | Eigene Prozess-Datei: nur Blatt «Prozesse», Baum-Reihenfolge, Spalte Ebene |
 | test_process_import_replaces_only_processes | Prozess-Import ersetzt nur Prozesse, ordnet Capabilities über Namen zu, behält Kommentare, entfernt verwaiste Verweise |
 | test_process_import_errors_and_rights, test_process_import_conflict_when_data_changed | Fehler (unbekannte Capability, 4. Ebene), Rechte, Konflikt bei gleichzeitiger Änderung |
+| test_process_excel_with_realistic_volume | Prozess-Excel mit 10 / 50 / 200 Prozessen vollständig und schnell |
 | test_excel_export_neutralises_formulas | Formel-Injektion (Pen-Test-Befund P-01) |
 | test_excel_xxe_and_entity_expansion_blocked, test_excel_garbage_and_zip_bomb | XXE, Billion Laughs, Zip-Bombe, Datenmüll |
 
@@ -104,7 +105,9 @@ wenn beide Teile grün sind.
 | E2E-13 | Leser: Nur-Lese-Ansicht, Speichern wird vom Server abgelehnt |
 | E2E-14 | Mandant anlegen und wechseln |
 | E2E-15 | Abmelden |
-| E2E-16 | Prozesslandkarte mit 3 Ebenen und Capabilities |
+| E2E-16 | Prozesslandkarte mit 3 Ebenen und Capabilities (alle Ebenen aufgeklappt) |
 | E2E-17 | Capability in der Prozess-Capability-Matrix zuordnen, bleibt nach Neuladen |
 | E2E-18 | Prozess auf Ebene 3 kann keine Unterprozesse haben |
 | E2E-19 | Prozesse separat als Excel exportieren, prüfen und übernehmen |
+| E2E-20 | Prozesslandkarte je Prozess und je Ebene auf- und zuklappen, Zustand bleibt, Suche zeigt Treffer mit übergeordneten Prozessen |
+| E2E-21 | 10 / 50 / 200 Prozesse: Landkarte klappt in unter 3 s auf, Matrix nach Ebene filtern, Excel-Rundlauf |

@@ -187,10 +187,78 @@ try {
 
   await step('E2E-16 Prozesslandkarte mit 3 Ebenen und Capabilities', async () => {
     await go('process-map');
+    await page.click('#app button:has-text("Alle Ebenen")');
     for (const t of ['Ebene 1', 'Ebene 2', 'Ebene 3', 'Netz sicher betreiben', 'Störung erkennen', 'Zahlung überwachen']) {
       await page.waitForSelector(`#app :text("${t}")`);
     }
-    expect(await page.locator('#app .pm-l3 .tag').count() > 5, 'keine Capabilities bei Ebene 3');
+    expect(await page.locator('#app .pm-node-l3 .tag').count() > 5, 'keine Capabilities bei Ebene 3');
+  });
+
+  await step('E2E-20 Prozesslandkarte je Prozess und je Ebene auf- und zuklappen, suchen', async () => {
+    await go('process-map');
+    await page.click('#app button:has-text("Nur Ebene 1")');
+    expect(!(await page.locator('#app .pm-node-l2').count()), 'Ebene 2 trotz «Nur Ebene 1» sichtbar');
+    await page.click('#app .pm-node-l1:has(a:text-is("Netz sicher betreiben")) > .pm-row .pm-toggle');
+    await page.waitForSelector('#app .pm-node-l2 :text("Störung")');
+    expect(!(await page.locator('#app .pm-node-l3').count()), 'Ebene 3 aufgeklappt, obwohl nur Ebene 1 geöffnet');
+    await page.reload();
+    await page.waitForSelector('#app .pm-node-l2');  // Zustand bleibt erhalten
+    await page.click('#app .pm-node-l1:has(a:text-is("Netz sicher betreiben")) > .pm-row .pm-toggle');
+    expect(!(await page.locator('#app .pm-node-l2').count()), 'zuklappen geht nicht');
+    await page.click('#app button:has-text("Bis Ebene 2")');
+    expect(await page.locator('#app .pm-node-l2').count() > 0 && !(await page.locator('#app .pm-node-l3').count()), '«Bis Ebene 2» falsch');
+    await page.fill('#app .pm-search', 'Zahlung überwachen');
+    await page.waitForSelector('#app .pm-hit :text("Zahlung überwachen")');
+    expect(await page.locator('#app .pm-node-l1').count() === 1, 'Suche zeigt fremde Prozesse');
+    await page.fill('#app .pm-search', '');
+  });
+
+  await step('E2E-21 Viele Prozesse (10 / 50 / 200): Landkarte und Matrix bleiben schnell', async () => {
+    const result = await page.evaluate(async () => {
+      const me = await (await fetch('api/me')).json();
+      const tid = me.tenants[0].id;
+      const cur = await (await fetch(`api/t/${tid}/data`)).json();
+      const caps = cur.data.capabilities.map((c) => c.id);
+      const procs = cur.data.processes;
+      let n = 0;
+      for (let a = 1; a <= 10; a += 1) {
+        const l1 = { id: `gen-${a}`, name: `Gross ${String(a).padStart(2, '0')}`, type: 'Prozess', capabilityIds: [] };
+        procs.push(l1);
+        for (let b = 1; b <= 5; b += 1) {
+          const l2 = { id: `gen-${a}-${b}`, name: `Gross ${a}.${b}`, type: 'Prozess', parentId: l1.id, capabilityIds: [caps[n++ % caps.length]] };
+          procs.push(l2);
+          for (let c = 1; c <= 4; c += 1) {
+            procs.push({ id: `gen-${a}-${b}-${c}`, name: `Gross ${a}.${b}.${c}`, type: 'Prozess', parentId: l2.id,
+              capabilityIds: [caps[n++ % caps.length], caps[n++ % caps.length]] });
+          }
+        }
+      }
+      const r = await fetch(`api/t/${tid}/data`, { method: 'PUT', headers: { 'X-Mythen': '1', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: cur.version, data: cur.data }) });
+      return r.status;
+    });
+    expect(result === 200, `Speichern der grossen Prozessliste: ${result}`);
+    await page.reload();
+    await go('process-map');
+    await page.waitForSelector('#app .pm-counts');
+    const counts = await page.locator('#app .pm-counts').innerText();
+    expect(/Ebene 3: 2\d\d/.test(counts), `Zählung falsch: ${counts}`);
+    const t0 = Date.now();
+    await page.click('#app button:has-text("Alle Ebenen")');
+    await page.waitForSelector('#app .pm-node-l3 :text("Gross 10.5.4")');
+    const openMs = Date.now() - t0;
+    expect(openMs < 3000, `Aufklappen dauert ${openMs} ms`);
+    expect(await page.locator('#app .pm-node').count() >= 260, 'nicht alle Prozesse sichtbar');
+    await page.click('#app button:has-text("Nur Ebene 1")');
+    expect(await page.locator('#app .pm-node').count() < 30, 'Zuklappen hat nicht gewirkt');
+    await page.fill('#app .pm-search', 'Gross 7.3');
+    await page.waitForSelector('#app .pm-status:has-text("5 Treffer")');
+    await page.fill('#app .pm-search', '');
+    await go('process-matrix');
+    await page.selectOption('#app .pm-toolbar select', '1');
+    const shown = await page.locator('#app .pm-matrix tbody tr:not([hidden])').count();
+    expect(shown >= 10 && shown < 20, `Matrix-Filter Ebene 1 zeigt ${shown}`);
+    await page.selectOption('#app .pm-toolbar select', '3');
   });
 
   await step('E2E-17 Capability einem weiteren Prozess zuordnen (Matrix)', async () => {
@@ -223,7 +291,8 @@ try {
     await page.waitForSelector('#app .process-excel :text("Die Datei ist fehlerfrei.")');
     await page.click('#app button:has-text("Prozesse übernehmen")');
     await page.waitForSelector('text=Excel-Daten übernommen.');
-    await page.waitForSelector('#app :text("Zahlung überwachen")');
+    await page.fill('#app .pm-search', 'Zahlung überwachen');
+    await page.waitForSelector('#app .pm-hit :text("Zahlung überwachen")');
   });
 
   let viewerPw;
