@@ -43,6 +43,7 @@ function registerRoutes(user, tenant) {
   router.register('/', renderCapabilityMap, 'Capability Map', 'Kern');
   router.register('/applications', renderApplications, 'Applications', 'Kern');
   router.register('/capabilities', renderCapabilities, 'Business Capabilities', 'Kern');
+  router.register('/domains', sheetView('domains'), 'Domains', 'Kern');
   router.register('/segments', renderSegments, 'Segmente', 'Kern');
   router.register('/projects', renderProjects, 'Projects', 'Kern');
   router.register('/epics', renderEpics, 'Epics', 'Kern');

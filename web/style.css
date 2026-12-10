@@ -828,3 +828,4 @@ a.kpi:hover { border-color: var(--accent); }
 .fs-attrs { width: 100%; table-layout: fixed; font-size: 0.9rem; }
 .fs-attrs th { width: 40%; }
 .fs-attrs td { overflow-wrap: anywhere; }
+.domain-heading { margin: 1rem 0 0.25rem; font-size: 1rem; }

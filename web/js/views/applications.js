@@ -1,5 +1,5 @@
 import { store } from '../store.js';
-import { el, badge, sortedCapabilities, capabilityLabel, multiSelectCheckboxes, getCheckedValues, timeQuadrant, formatCurrency, segmentBadge } from '../helpers.js';
+import { el, badge, sortedCapabilities, capabilityLabel, multiSelectCheckboxes, getCheckedValues, timeQuadrant, formatCurrency, segmentBadge, domainOfSegment, segmentsByDomain } from '../helpers.js';
 
 export function render(container) {
   const wrapper = el('div', { class: 'view' });
@@ -18,11 +18,13 @@ export function render(container) {
     const apps = store.list('applications');
     const capabilities = store.list('capabilities');
     const segments = store.list('segments');
+    const domains = store.list('domains');
     const table = el('table', { class: 'data-table' });
     table.appendChild(el('thead', {}, [
       el('tr', {}, [
         el('th', { text: 'Name' }),
         el('th', { text: 'Owner' }),
+        el('th', { text: 'Domain' }),
         el('th', { text: 'Segment' }),
         el('th', { text: 'Lifecycle' }),
         el('th', { text: 'Kritikalität' }),
@@ -44,6 +46,7 @@ export function render(container) {
       tbody.appendChild(el('tr', {}, [
         el('td', { text: app.name }),
         el('td', { text: app.owner || '–' }),
+        el('td', { text: domainOfSegment(app.segmentId, segments, domains)?.name || '–' }),
         el('td', {}, segment ? [segmentBadge(segment.name, segment.id, segments)] : ['–']),
         el('td', {}, [badge(app.lifecycleStatus, app.lifecycleStatus)]),
         el('td', {}, [badge(app.businessCriticality || 'Low', app.businessCriticality || 'Low')]),
@@ -123,8 +126,9 @@ export function render(container) {
     const componentChecklist = multiSelectCheckboxes(components, data.componentIds || [], 'app-component');
     const segmentSelect = el('select', {}, [
       el('option', { value: '', text: '(kein Segment)' }),
-      ...segments.map((s) => {
-        const opt = el('option', { value: s.id, text: s.name });
+      ...segmentsByDomain(segments, store.list('domains')).map((s) => {
+        const dom = store.list('domains').find((d) => d.id === s.domainId);
+        const opt = el('option', { value: s.id, text: dom ? `${dom.name} · ${s.name}` : s.name });
         if (s.id === data.segmentId) opt.selected = true;
         return opt;
       })

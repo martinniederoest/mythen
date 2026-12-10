@@ -1,7 +1,7 @@
 import { api, ApiError } from './api.js';
-import { FACT_SHEETS, getValue, setValue } from './schema.js';
+import { FACT_SHEETS, getValue, setValue, DEFAULT_DOMAINS, SEGMENT_DOMAIN } from './schema.js';
 
-const DATA_VERSION = 2;
+const DATA_VERSION = 3;
 
 const LIFECYCLE_STATUSES = ['Plan', 'Active', 'PhaseOut', 'Retired'];
 const PROJECT_STATUSES = ['Planned', 'Active', 'Done'];
@@ -31,6 +31,16 @@ function migrate(parsed) {
   if (!parsed.segments.length) {
     parsed.segments = DEFAULT_SEGMENT_NAMES.map((name) => ({ id: uid(), name }));
   }
+  // Datenversion 3: Domains über den Segmenten. Bestehende Daten bekommen die Standard-Domains, bekannte
+  // Segmente werden zugeordnet.
+  if ((parsed.version || 1) < 3 && !parsed.domains.length) {
+    parsed.domains = DEFAULT_DOMAINS.map((d) => ({ id: uid(), ...d }));
+    parsed.segments.forEach((seg) => {
+      const domain = parsed.domains.find((d) => d.name === SEGMENT_DOMAIN[seg.name]);
+      if (seg.domainId === undefined || seg.domainId === null) seg.domainId = domain ? domain.id : null;
+    });
+  }
+  parsed.segments.forEach((seg) => { if (seg.domainId === undefined) seg.domainId = null; });
   (parsed.applications || []).forEach((a) => {
     if (!a.businessCriticality) a.businessCriticality = 'Low';
     if (a.technicalFit === undefined) a.technicalFit = '';

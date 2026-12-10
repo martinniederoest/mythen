@@ -70,8 +70,19 @@ export const FACT_SHEETS = [
     ]
   },
   {
+    collection: 'domains', label: 'Domain', plural: 'Domains', route: '/domains', generic: true,
+    hint: 'Oberste Gliederung der Landschaft (z. B. Market, Grid, Corporate, IT). Jedes Segment gehört zu einer Domain.',
+    fields: [
+      { key: 'name', label: 'Name', kind: 'text', required: true },
+      { key: 'description', label: 'Beschreibung', kind: 'textarea' }
+    ]
+  },
+  {
     collection: 'segments', label: 'Segment', plural: 'Segmente', route: '/segments',
-    fields: [{ key: 'name', label: 'Name', kind: 'text', required: true }]
+    fields: [
+      { key: 'name', label: 'Name', kind: 'text', required: true },
+      { key: 'domainId', label: 'Domain', kind: 'ref', target: 'domains', extra: true }
+    ]
   },
   {
     collection: 'applications', label: 'Applikation', plural: 'Applikationen', route: '/applications',
@@ -211,6 +222,18 @@ export const FACT_SHEETS = [
     ]
   }
 ];
+
+export const DEFAULT_DOMAINS = [
+  { name: 'Market', description: 'Energiemarkt, Handel und Abrechnung mit Marktpartnern.' },
+  { name: 'Grid', description: 'Betrieb, Planung und Instandhaltung des Netzes.' },
+  { name: 'Corporate', description: 'Unterstützende Funktionen wie Finanzen und Personal.' },
+  { name: 'IT', description: 'Daten, Plattformen und IT-Betrieb.' }
+];
+// Standard-Segmente und ihre Domain (für die automatische Zuordnung bestehender Daten).
+export const SEGMENT_DOMAIN = {
+  'System Operations': 'Grid', 'Operational Planning & Optimization': 'Grid', 'Market Operations': 'Market',
+  'Data & Development': 'IT', 'Corporate Services': 'Corporate'
+};
 
 export const NEW_COLLECTIONS = FACT_SHEETS.filter((f) => f.generic).map((f) => f.collection);
 

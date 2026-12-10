@@ -108,6 +108,29 @@ export function segmentColor(segmentId, segments) {
   return SEGMENT_PALETTE[idx % SEGMENT_PALETTE.length];
 }
 
+const DOMAIN_PALETTE = ['#0f766e', '#1d4ed8', '#9333ea', '#b45309', '#be123c', '#4d7c0f'];
+
+export function domainColor(domainId, domains) {
+  const idx = domains.findIndex((d) => d.id === domainId);
+  if (idx === -1) return '#9ca3af';
+  return DOMAIN_PALETTE[idx % DOMAIN_PALETTE.length];
+}
+
+// Domain eines Segments (oder null)
+export function domainOfSegment(segmentId, segments, domains) {
+  const seg = segments.find((s) => s.id === segmentId);
+  return seg ? domains.find((d) => d.id === seg.domainId) || null : null;
+}
+
+// Segmente in der Reihenfolge ihrer Domains, Segmente ohne Domain am Schluss
+export function segmentsByDomain(segments, domains) {
+  const rank = (s) => {
+    const i = domains.findIndex((d) => d.id === s.domainId);
+    return i === -1 ? domains.length : i;
+  };
+  return [...segments].sort((a, b) => rank(a) - rank(b));
+}
+
 export function segmentBadge(text, segmentId, segments) {
   const span = el('span', { class: 'badge segment-badge', text });
   span.style.background = segmentColor(segmentId, segments);

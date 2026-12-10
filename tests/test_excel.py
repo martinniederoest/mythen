@@ -78,8 +78,8 @@ def test_roundtrip_keeps_everything():
     assert result.errors == []
     assert_contains(result.data, demo_dataset())
     assert strip_zielbild_ids(result.data)["zielbilder"] == strip_zielbild_ids(demo_dataset())["zielbilder"]
-    assert result.data["version"] == 2
-    for key in ("objectives", "processes", "organizations", "platforms", "interfaces", "dataObjects", "techCategories"):
+    assert result.data["version"] == 3
+    for key in ("domains", "objectives", "processes", "organizations", "platforms", "interfaces", "dataObjects", "techCategories"):
         assert result.data[key] == []
 
 
@@ -141,6 +141,9 @@ def test_template_import_is_empty_but_valid():
     result = excel.parse_workbook(excel.build_workbook(None))
     assert result.errors == []
     assert result.counts["applications"] == 0 and result.counts["segments"] == 4
+    # Standard-Domains mit zugeordneten Standard-Segmenten
+    assert [d["name"] for d in result.data["domains"]] == ["Market", "Grid", "Corporate", "IT"]
+    assert all(s["domainId"] for s in result.data["segments"])
 
 
 def test_check_then_apply(clients):
@@ -223,3 +226,17 @@ def test_missing_sheet_warns_and_bad_file(clients):
 def test_upload_size_limit(clients, monkeypatch):
     monkeypatch.setattr(clients["main"], "MAX_UPLOAD_BYTES", 10)
     assert upload(clients["editor"], b"x" * 100, tenant=clients["A"]).status_code == 413
+
+
+def test_segment_domain_column():
+    content = _sheet_with({
+        "Domains": [{"Name": "Grid"}, {"Name": "Market"}],
+        "Segmente": [{"Name": "Netz", "Domain": "grid"}, {"Name": "Ohne"}, {"Name": "Falsch", "Domain": "Gibts nicht"}],
+    })
+    result = excel.parse_workbook(content)
+    assert any("Domain 'Gibts nicht' nicht gefunden" in e for e in result.errors)
+    content = _sheet_with({"Domains": [{"Name": "Grid"}], "Segmente": [{"Name": "Netz", "Domain": "Grid"}, {"Name": "Ohne"}]})
+    result = excel.parse_workbook(content)
+    assert result.errors == []
+    grid = result.data["domains"][0]["id"]
+    assert [(s["name"], s["domainId"]) for s in result.data["segments"]] == [("Netz", grid), ("Ohne", None)]

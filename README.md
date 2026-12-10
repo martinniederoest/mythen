@@ -26,6 +26,10 @@ localStorage). Neu:
   Reports: *Dashboard*, *Schnittstellen-Landkarte*, *Portfolio-Bubble-Chart*, *Datenqualität*, *Nutzungs-Matrix*,
   *Strategie-Übersicht*. Alle neuen Bereiche sind in der Excel-Vorlage; Kommentare bleiben beim Excel-Import erhalten.
   Daten der Version 1 werden beim Laden automatisch ergänzt.
+- **Domains (Datenversion 3):** oberste Ebene über den Segmenten (Standard: Market, Grid, Corporate, IT). Segmente
+  gehören zu einer Domain; Segment-Seite, Applikationsliste, Kostenübersicht (Kosten pro Domain), Management-Roadmap,
+  Dashboard und Portfolio (Farbe nach Domain) zeigen die Domain. Excel-Blatt «Domains», Spalte «Domain» bei Segmenten.
+  Bestehende Daten erhalten beim Öffnen die vier Standard-Domains; bekannte Segmente werden zugeordnet.
 
 ## Wo sie läuft
 

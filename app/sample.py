@@ -12,8 +12,10 @@ def sample_dataset() -> dict:
     uid = model.uid
     data: dict = {"version": model.DATA_VERSION}
 
-    # ---- Segmente
-    seg = {n: {"id": uid(), "name": n} for n in [
+    # ---- Domains (oberste Ebene) und Segmente
+    dom = {n: {"id": uid(), "name": n, "description": d} for n, d in model.DEFAULT_DOMAINS}
+    data["domains"] = list(dom.values())
+    seg = {n: {"id": uid(), "name": n, "domainId": dom[model.SEGMENT_DOMAIN[n]]["id"]} for n in [
         "System Operations", "Operational Planning & Optimization", "Market Operations", "Data & Development",
         "Corporate Services",
     ]}
@@ -416,7 +418,7 @@ def _add_leanix_extensions(data, caps, apps, comps, vend, projs) -> None:
     people = ["Anna Keller", "Beat Meier", "Claudia Frei", "Daniel Huber", "Eva Brunner"]
     tag_sets = [["Kernsystem"], ["Cloud"], ["Regulatorisch", "Kernsystem"], [], ["Quick Win"]]
     n = 0
-    for key in ["objectives", "capabilities", "processes", "organizations", "segments", "applications", "platforms",
+    for key in ["domains", "objectives", "capabilities", "processes", "organizations", "segments", "applications", "platforms",
                 "interfaces", "dataObjects", "components", "techCategories", "vendors", "projects", "epics",
                 "riskFindings"]:
         for i, item in enumerate(data[key]):
