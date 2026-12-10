@@ -1,5 +1,5 @@
 import { store } from '../store.js';
-import { el, buildTimelineChart, scrollTimelineToday, segmentColor, sortedCapabilities, capabilityLabel } from '../helpers.js';
+import { el, buildTimelineChart, scrollTimelineToday, segmentColor, sortedCapabilities, capabilityLabel, segmentsByDomain, domainOfSegment } from '../helpers.js';
 
 function successorLabel(app) {
   if (!app.successorApplicationId) return null;
@@ -39,7 +39,8 @@ function buildChart() {
 
   const items = [];
 
-  const segmentColumns = [...segments, { id: '__none', name: 'Ohne Segment' }];
+  const domains = store.list('domains');
+  const segmentColumns = [...segmentsByDomain(segments, domains), { id: '__none', name: 'Ohne Segment' }];
   segmentColumns.forEach((segment) => {
     const apps = applications.filter((a) => (a.segmentId || '__none') === segment.id);
     const appItems = apps.map((a) => {
@@ -60,7 +61,8 @@ function buildChart() {
     }).filter(Boolean);
 
     if (!appItems.length) return;
-    items.push({ kind: 'header', label: segment.name, color: segment.id === '__none' ? '#9ca3af' : segmentColor(segment.id, segments) });
+    const domain = domainOfSegment(segment.id, segments, domains);
+    items.push({ kind: 'header', label: domain ? `${domain.name} · ${segment.name}` : segment.name, color: segment.id === '__none' ? '#9ca3af' : segmentColor(segment.id, segments) });
     items.push(...appItems);
   });
 

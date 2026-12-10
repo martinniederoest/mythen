@@ -48,8 +48,14 @@ class Sheet:
 
 
 SHEETS: list[Sheet] = [
-    Sheet("Segmente", "segments", [Col("Name", "name", required=True)],
-          hint="Segmente zur Klassifizierung von Applikationen."),
+    Sheet("Domains", "domains", [
+        Col("Name", "name", required=True),
+        Col("Beschreibung", "description"),
+    ], hint="Oberste Ebene über den Segmenten (z. B. Market, Grid, Corporate, IT)."),
+    Sheet("Segmente", "segments", [
+        Col("Name", "name", required=True),
+        Col("Domain", "domainId", "ref", target="domains", default=None),
+    ], hint="Segmente zur Klassifizierung von Applikationen; Spalte 'Domain' = Name aus dem Blatt Domains."),
     Sheet("Capabilities", "capabilities", [
         Col("Name", "name", required=True),
         Col("Übergeordnete Capability", "parentId", "ref", target="capabilities", default=None),
@@ -542,7 +548,14 @@ def parse_workbook(content: bytes) -> ImportResult:
         result.counts[key] = len(data.get(key, []))
     if not data["segments"]:
         result.warnings.append("Keine Segmente – die Standard-Segmente werden angelegt.")
-        data["segments"] = [{"id": model.uid(), "name": n} for n in model.DEFAULT_SEGMENT_NAMES]
+        domains, segments = model.default_domains_and_segments()
+        if not data["domains"]:
+            data["domains"] = domains
+            result.counts["domains"] = len(domains)
+        else:
+            for s in segments:
+                s["domainId"] = None
+        data["segments"] = segments
         result.counts["segments"] = len(data["segments"])
     if not result.errors:
         result.data = data

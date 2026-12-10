@@ -1,5 +1,5 @@
 import { store } from '../store.js';
-import { el, badge, formatCurrency, sortedCapabilities, capabilityLabel, timeQuadrant, segmentBadge } from '../helpers.js';
+import { el, badge, formatCurrency, sortedCapabilities, capabilityLabel, timeQuadrant, segmentBadge, segmentsByDomain, domainOfSegment, domainColor } from '../helpers.js';
 
 export function render(container) {
   container.innerHTML = '';
@@ -12,6 +12,7 @@ export function render(container) {
 
   wrapper.appendChild(buildTco(applications));
   wrapper.appendChild(buildCostPerCapability(applications, capabilities));
+  wrapper.appendChild(buildCostPerDomain(applications, segments));
   wrapper.appendChild(buildCostPerSegment(applications, segments));
   wrapper.appendChild(buildSavingsPotential(applications));
 
@@ -69,20 +70,49 @@ function buildCostPerCapability(applications, capabilities) {
   return section;
 }
 
+function buildCostPerDomain(applications, segments) {
+  const domains = store.list('domains');
+  const section = el('div', { class: 'view-section' });
+  section.appendChild(el('h3', { text: 'Kosten pro Domain' }));
+  section.appendChild(el('p', { class: 'hint', text: 'Summe der Jahreskosten aller Applikationen je Domain (über die Segmente).' }));
+  const table = el('table', { class: 'data-table' });
+  table.appendChild(el('thead', {}, [el('tr', {}, [el('th', { text: 'Domain' }), el('th', { text: 'Segmente' }), el('th', { text: 'Applikationen' }), el('th', { text: 'Summe Jahreskosten' })])]));
+  const tbody = el('tbody');
+  [...domains, { id: '__none', name: 'Ohne Domain' }].forEach((d) => {
+    const apps = applications.filter((a) => (domainOfSegment(a.segmentId, segments, domains)?.id || '__none') === d.id);
+    const segs = segments.filter((s) => (d.id === '__none' ? !domains.some((x) => x.id === s.domainId) : s.domainId === d.id));
+    if (d.id === '__none' && !apps.length) return;
+    const sum = apps.reduce((s, a) => s + (Number(a.annualCost) || 0), 0);
+    const badgeEl = el('span', { class: 'badge segment-badge', text: d.name });
+    badgeEl.style.background = d.id === '__none' ? '#9ca3af' : domainColor(d.id, domains);
+    tbody.appendChild(el('tr', {}, [
+      el('td', {}, [badgeEl]),
+      el('td', { text: segs.map((s) => s.name).join(', ') || '–' }),
+      el('td', { text: String(apps.length) }),
+      el('td', { text: formatCurrency(sum) })
+    ]));
+  });
+  table.appendChild(tbody);
+  section.appendChild(table);
+  return section;
+}
+
 function buildCostPerSegment(applications, segments) {
   const section = el('div', { class: 'view-section' });
   section.appendChild(el('h3', { text: 'Kosten pro Segment' }));
   section.appendChild(el('p', { class: 'hint', text: 'Summe der Jahreskosten aller Applikationen je Segment.' }));
 
-  const columns = [...segments, { id: '__none', name: 'Ohne Segment' }];
+  const domains = store.list('domains');
+  const columns = [...segmentsByDomain(segments, domains), { id: '__none', name: 'Ohne Segment' }];
   const table = el('table', { class: 'data-table' });
-  table.appendChild(el('thead', {}, [el('tr', {}, [el('th', { text: 'Segment' }), el('th', { text: 'Applikationen' }), el('th', { text: 'Summe Jahreskosten' })])]));
+  table.appendChild(el('thead', {}, [el('tr', {}, [el('th', { text: 'Domain' }), el('th', { text: 'Segment' }), el('th', { text: 'Applikationen' }), el('th', { text: 'Summe Jahreskosten' })])]));
   const tbody = el('tbody');
   columns.forEach((seg) => {
     const apps = applications.filter((a) => (a.segmentId || '__none') === seg.id);
     if (!apps.length) return;
     const sum = apps.reduce((s, a) => s + (Number(a.annualCost) || 0), 0);
     tbody.appendChild(el('tr', {}, [
+      el('td', { text: domainOfSegment(seg.id, segments, domains)?.name || '–' }),
       el('td', {}, [seg.id === '__none' ? el('span', { class: 'hint', text: seg.name }) : segmentBadge(seg.name, seg.id, segments)]),
       el('td', { text: apps.map((a) => a.name).join(', ') }),
       el('td', { text: formatCurrency(sum) })

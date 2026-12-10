@@ -116,6 +116,10 @@ def test_sample_loads_every_collection_and_value(clients):
         assert any(x.get("responsible") and x.get("tags") for x in data[key]), key
         assert any(not x.get("responsible") for x in data[key]), key  # Datenqualität hat etwas zu zeigen
     assert any(x.get("comments") for x in apps)
+    # Domains: Market, Grid, Corporate, IT; jedes Segment gehört zu einer Domain, jede Domain hat Segmente
+    assert {d["name"] for d in data["domains"]} == {"Market", "Grid", "Corporate", "IT"}
+    assert all(s["domainId"] in ids["domains"] for s in data["segments"])
+    assert {s["domainId"] for s in data["segments"]} == ids["domains"]
 
 
 def test_old_dataset_gets_new_lists(clients):

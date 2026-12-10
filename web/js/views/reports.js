@@ -1,7 +1,7 @@
 // Zusätzliche Reports nach dem Vorbild von SAP LeanIX: Dashboard, Schnittstellen-Landkarte, Portfolio,
 // Datenqualität, Nutzungs-Matrix (Prozesse/Organisationen) und Strategie.
 import { store } from '../store.js';
-import { el, badge, formatCurrency, eolUrgency, timeQuadrant, segmentColor } from '../helpers.js';
+import { el, badge, formatCurrency, eolUrgency, timeQuadrant, segmentColor, domainOfSegment, domainColor } from '../helpers.js';
 import { FACT_SHEETS, sheetFor, nameOf, completeness, LEVELS, LIFECYCLE_STATUSES } from '../schema.js';
 import { itemLink, scoreBar } from './factsheet.js';
 
@@ -80,6 +80,17 @@ export function renderDashboard(container) {
   const time = { Invest: 0, Tolerate: 0, Migrate: 0, Eliminate: 0 };
   activeApps.forEach((a) => { const q = timeQuadrant(a); if (q) time[q] += 1; });
   panels.appendChild(el('div', { class: 'fs-panel' }, [el('h3', { text: 'TIME-Einstufung' }), stackedBar(time, { Invest: '#16a34a', Tolerate: '#2563eb', Migrate: '#ea580c', Eliminate: '#dc2626' })]));
+  const domains = store.list('domains');
+  const segments = store.list('segments');
+  const byDomain = {};
+  const domainColors = { 'Ohne Domain': '#9ca3af' };
+  domains.forEach((d) => { byDomain[d.name] = 0; domainColors[d.name] = domainColor(d.id, domains); });
+  activeApps.forEach((a) => {
+    const d = domainOfSegment(a.segmentId, segments, domains);
+    const k = d ? d.name : 'Ohne Domain';
+    byDomain[k] = (byDomain[k] || 0) + 1;
+  });
+  panels.appendChild(el('div', { class: 'fs-panel' }, [el('h3', { text: 'Applikationen im Einsatz nach Domain' }), stackedBar(byDomain, domainColors)]));
   panels.appendChild(el('div', { class: 'fs-panel' }, [el('h3', { text: 'Risiken nach Schweregrad' }), stackedBar(countBy(openRisks, 'severity', LEVELS), LEVEL_COLORS)]));
   w.appendChild(panels);
 
@@ -200,6 +211,14 @@ const COLORINGS = {
   lifecycleStatus: { label: 'Lifecycle', get: (a) => a.lifecycleStatus, colors: LIFECYCLE_COLORS },
   businessCriticality: { label: 'Kritikalität', get: (a) => a.businessCriticality, colors: LEVEL_COLORS },
   time: { label: 'TIME', get: (a) => timeQuadrant(a) || '–', colors: { Invest: '#16a34a', Tolerate: '#2563eb', Migrate: '#ea580c', Eliminate: '#dc2626' } },
+  domain: {
+    label: 'Domain',
+    get: (a) => domainOfSegment(a.segmentId, store.list('segments'), store.list('domains'))?.name || '–',
+    get colors() {
+      const domains = store.list('domains');
+      return Object.fromEntries([...domains.map((d) => [d.name, domainColor(d.id, domains)]), ['–', '#9ca3af']]);
+    }
+  },
   hostingType: { label: 'Betriebsart', get: (a) => a.hostingType || '–', colors: { 'On-Premise': '#4b5563', 'Private Cloud': '#7c3aed', IaaS: '#0891b2', PaaS: '#2563eb', SaaS: '#059669' } }
 };
 
