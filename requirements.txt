@@ -3,3 +3,4 @@ uvicorn==0.56.0
 openpyxl==3.1.5
 argon2-cffi==25.1.0
 python-multipart==0.0.34
+defusedxml==0.7.1

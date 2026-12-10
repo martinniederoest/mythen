@@ -1,4 +1,5 @@
 import { store } from '../store.js';
+import { itemLink } from './factsheet.js';
 import { el, badge } from '../helpers.js';
 
 export function render(container) {
@@ -36,7 +37,7 @@ export function render(container) {
     const tbody = el('tbody');
     findings.forEach((f) => {
       tbody.appendChild(el('tr', {}, [
-        el('td', { text: f.title }),
+        el('td', {}, [itemLink('riskFindings', f)]),
         el('td', {}, [badge(f.severity, f.severity)]),
         el('td', { text: `${targetName(f)} (${f.targetType === 'component' ? 'Komponente' : 'Applikation'})` }),
         el('td', {}, [badge(f.status, f.status)]),

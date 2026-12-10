@@ -32,6 +32,7 @@ INTERFACE_FREQUENCIES = ["Echtzeit", "Stündlich", "Täglich", "Wöchentlich", "
 INTERFACE_TECHNOLOGIES = ["REST", "SOAP", "Messaging", "Datei", "Datenbank", "Andere"]
 TECH_RESOLUTIONS = ["Standard", "Zulässig", "Auslaufend", "Verboten"]
 YES_NO = ["Nein", "Ja"]
+LICENSE_MODELS = ["Open Source", "Kauflizenz", "Abonnement", "Eigenentwicklung"]
 
 DEFAULT_SEGMENT_NAMES = [
     "System Operations", "Operational Planning & Optimization", "Market Operations", "Data & Development",

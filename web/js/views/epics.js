@@ -1,4 +1,5 @@
 import { store } from '../store.js';
+import { itemLink } from './factsheet.js';
 import { el, badge, sortedCapabilities, capabilityLabel, multiSelectCheckboxes, getCheckedValues, formatDate } from '../helpers.js';
 
 export function render(container) {
@@ -33,7 +34,7 @@ export function render(container) {
 
       const card = el('div', { class: 'epic-card' });
       card.appendChild(el('div', { class: 'epic-card-header' }, [
-        el('h3', { text: epic.name }),
+        el('h3', {}, [itemLink('epics', epic)]),
         el('div', {}, [
           el('button', { class: 'btn small', text: 'Edit', onclick: () => showForm(epic) }),
           el('button', { class: 'btn small danger', text: 'Delete', onclick: () => onDelete(epic) })

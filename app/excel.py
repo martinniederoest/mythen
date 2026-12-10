@@ -55,11 +55,14 @@ SHEETS: list[Sheet] = [
     Sheet("Segmente", "segments", [
         Col("Name", "name", required=True),
         Col("Domain", "domainId", "ref", target="domains", default=None),
+        Col("Beschreibung", "description"),
     ], hint="Segmente zur Klassifizierung von Applikationen; Spalte 'Domain' = Name aus dem Blatt Domains."),
     Sheet("Capabilities", "capabilities", [
         Col("Name", "name", required=True),
         Col("Übergeordnete Capability", "parentId", "ref", target="capabilities", default=None),
         Col("Beschreibung", "description"),
+        Col("Reifegrad (1-5)", "maturity", "int", default=None, min=1, max=5),
+        Col("Strategische Bedeutung", "strategicImportance", "enum", options=model.CRITICALITY_LEVELS, default=""),
     ], hint="Business Capabilities; Hierarchie über die Spalte 'Übergeordnete Capability' (Name)."),
     Sheet("Komponenten", "components", [
         Col("Name", "name", required=True),
@@ -67,6 +70,8 @@ SHEETS: list[Sheet] = [
         Col("Technologie-Kategorie", "techCategoryId", "ref", target="techCategories", default=None),
         Col("Technologie-Bewertung", "resolution", "enum", options=model.TECH_RESOLUTIONS, default=""),
         Col("Hersteller", "vendorId", "ref", target="vendors", default=None),
+        Col("Version", "version"),
+        Col("Lizenzmodell", "licenseModel", "enum", options=model.LICENSE_MODELS, default=""),
         Col("EOL-Datum", "eolDate", "date"),
         Col("EOS-Datum", "eosDate", "date"),
         Col("Risiko-Notizen", "riskNotes"),
@@ -77,6 +82,8 @@ SHEETS: list[Sheet] = [
         Col("Qualität (1-5)", "qualityRating", "int", default=0, min=0, max=5),
         Col("Vertragsende", "contractEnd", "date"),
         Col("Jahreskosten", "annualCost", "number", default=0, min=0),
+        Col("Ansprechperson", "contactPerson"),
+        Col("Website", "website"),
     ]),
     Sheet("Applikationen", "applications", [
         Col("Name", "name", required=True),
@@ -98,6 +105,7 @@ SHEETS: list[Sheet] = [
         Col("Segment", "segmentId", "ref", target="segments", default=None),
         Col("Betriebsart", "hostingType", "enum", options=model.HOSTING_TYPES, default=""),
         Col("Anzahl Nutzende", "userCount", "int", default=None, min=0),
+        Col("Link (URL)", "url"),
         Col("Unterstützte Prozesse", "processIds", "refs", target="processes", default=[]),
         Col("Nutzende Organisationen", "organizationIds", "refs", target="organizations", default=[]),
         Col("Plattform", "platformId", "ref", target="platforms", default=None),
@@ -109,6 +117,8 @@ SHEETS: list[Sheet] = [
         Col("Start", "startDate", "date"),
         Col("Ende", "endDate", "date"),
         Col("Budget", "budget", "number", default=None, min=0),
+        Col("Projektleitung", "projectManager"),
+        Col("Fortschritt (%)", "progress", "int", default=None, min=0, max=100),
         Col("Capabilities", "capabilityIds", "refs", target="capabilities", default=[]),
         Col("Applikationen", "applicationIds", "refs", target="applications", default=[]),
         Col("Strategischer Wert", "strategicValue", "enum", options=model.STRATEGIC_VALUES, default="Medium"),
@@ -122,6 +132,7 @@ SHEETS: list[Sheet] = [
         Col("Capabilities", "capabilityIds", "refs", target="capabilities", default=[]),
         Col("Applikationen", "applicationIds", "refs", target="applications", default=[]),
         Col("Projekte", "projectIds", "refs", target="projects", default=[]),
+        Col("Status", "status", "enum", options=model.PROJECT_STATUSES, default=""),
     ]),
     Sheet("Risiken", "riskFindings", [
         Col("Titel", "title", required=True),
@@ -130,6 +141,9 @@ SHEETS: list[Sheet] = [
         Col("Beschreibung", "description"),
         Col("Betrifft Typ", "targetType", "enum", options=model.RISK_TARGET_TYPES, default="component"),
         Col("Betrifft", "targetId", "text"),  # name of an application or component, resolved by targetType
+        Col("Eintrittswahrscheinlichkeit", "probability", "enum", options=model.CRITICALITY_LEVELS, default=""),
+        Col("Massnahmen", "mitigation"),
+        Col("Fällig bis", "dueDate", "date"),
     ], name_key="title", hint="'Betrifft Typ' ist application oder component, 'Betrifft' der Name."),
     Sheet("Ziele", "objectives", [
         Col("Name", "name", required=True),
@@ -190,12 +204,13 @@ COMMON_COLS = [
     Col("Verantwortlich", "responsible"),
     Col("Rechenschaftspflichtig", "accountable"),
     Col("Tags", "tags", "list", default=[]),
+    Col("Bemerkungen", "notes"),
 ]
 for _sheet in SHEETS:
     _sheet.cols.extend(COMMON_COLS)
 
 ZIELBILD_SHEET = "Zielbilder"
-ZIELBILD_COLS = ["Zielbild", "Zieldatum", "Capability", "Applikation", "Notiz"]
+ZIELBILD_COLS = ["Zielbild", "Zieldatum", "Beschreibung", "Capability", "Applikation", "Notiz"]
 
 HEADER_FILL = PatternFill("solid", fgColor="1F3A5F")
 HEADER_FONT = Font(bold=True, color="FFFFFF")
@@ -281,8 +296,10 @@ def build_workbook(data: dict | None) -> bytes:
                 row.append(value if value is not None else "")
             ws.append(row)
             for c in range(1, len(row) + 1):
-                if isinstance(ws.cell(row=ws.max_row, column=c).value, dt.date):
-                    ws.cell(row=ws.max_row, column=c).number_format = "DD.MM.YYYY"
+                cell = ws.cell(row=ws.max_row, column=c)
+                if isinstance(cell.value, dt.date):
+                    cell.number_format = "DD.MM.YYYY"
+                _as_text(cell)
         if sheet.has_id:
             ws.column_dimensions["A"].hidden = False
             ws.column_dimensions["A"].width = 12
@@ -295,11 +312,16 @@ def build_workbook(data: dict | None) -> bytes:
     for z in data.get("zielbilder", []):
         target = _to_date(z.get("targetDate", "")) or z.get("targetDate", "")
         entries = z.get("entries") or []
+        desc = z.get("description", "")
         if not entries:
-            ws.append([z.get("name", ""), target, "", "", ""])
+            ws.append([z.get("name", ""), target, desc, "", "", ""])
         for e in entries:
-            ws.append([z.get("name", ""), target, caps.get(e.get("capabilityId"), ""),
+            ws.append([z.get("name", ""), target, desc, caps.get(e.get("capabilityId"), ""),
                        apps.get(e.get("applicationId"), ""), e.get("note", "")])
+            for c in range(1, len(ZIELBILD_COLS) + 1):
+                _as_text(ws.cell(row=ws.max_row, column=c))
+        if not entries:
+            _as_text(ws.cell(row=ws.max_row, column=1))
         for r in range(2, ws.max_row + 1):
             if isinstance(ws.cell(row=r, column=2).value, dt.date):
                 ws.cell(row=r, column=2).number_format = "DD.MM.YYYY"
@@ -307,6 +329,12 @@ def build_workbook(data: dict | None) -> bytes:
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+def _as_text(cell) -> None:
+    """Text that starts with '=' would become an Excel formula (formula injection): always store it as text."""
+    if cell.data_type == "f" and isinstance(cell.value, str):
+        cell.data_type = "s"
 
 
 def _write_instructions(ws) -> None:
@@ -608,8 +636,10 @@ def _parse_zielbilder(wb, name_maps, result: ImportResult) -> list[dict]:
             continue
         z = out.get(name.lower())
         if z is None:
-            z = {"id": model.uid(), "name": name, "targetDate": "", "entries": []}
+            z = {"id": model.uid(), "name": name, "targetDate": "", "description": "", "entries": []}
             out[name.lower()] = z
+        if _clean(cell("Beschreibung")) and not z["description"]:
+            z["description"] = _clean(cell("Beschreibung"))
         raw_date = cell("Zieldatum")
         if _clean(raw_date):
             d = _to_date(raw_date)

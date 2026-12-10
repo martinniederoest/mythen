@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -36,6 +37,13 @@ async def lifespan(_app):
 app = FastAPI(title="MythenApp", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    # Nur die betroffenen Felder nennen, nie die gesendeten Werte zurückgeben (z. B. Passwörter).
+    fields = sorted({".".join(str(p) for p in e.get("loc", [])[1:]) or "Anfrage" for e in exc.errors()})
+    return JSONResponse({"detail": "Ungültige Angaben: " + ", ".join(fields[:5])}, status_code=422)
+
+
 @app.middleware("http")
 async def security(request: Request, call_next):
     # Simple CSRF guard: every state-changing API call must come from our own script (custom header -> the browser
@@ -52,6 +60,9 @@ async def security(request: Request, call_next):
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
         "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
     )
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if COOKIE_SECURE:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     else:
@@ -75,13 +86,14 @@ class LoginIn(BaseModel):
 
 
 @app.post("/api/login")
-def login(body: LoginIn, response: Response):
+def login(body: LoginIn, request: Request, response: Response):
     username = body.username.strip()
-    if auth.is_throttled(username):
+    ip = request.client.host if request.client else None
+    if auth.is_throttled(username, ip):
         raise HTTPException(status_code=429, detail="Zu viele Fehlversuche. Bitte in 15 Minuten nochmals versuchen.")
     user = auth.authenticate(username, body.password)
     if user is None:
-        auth.record_fail(username)
+        auth.record_fail(username, ip)
         with db.tx() as conn:
             db.audit(conn, username, "login_failed")
         raise HTTPException(status_code=401, detail="Benutzername oder Passwort falsch.")

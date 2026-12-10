@@ -42,9 +42,9 @@ def demo_dataset():
                    "capabilityIds": ["c1"], "applicationIds": ["a2"], "projectIds": ["p1"]}],
         "riskFindings": [{"id": "r1", "title": "Oracle alt", "severity": "High", "description": "",
                           "targetType": "component", "targetId": "k1", "status": "Open"}],
-        "zielbilder": [{"id": "z1", "name": "Zielbild 2027", "targetDate": "2027-12-31",
+        "zielbilder": [{"id": "z1", "name": "Zielbild 2027", "targetDate": "2027-12-31", "description": "Ziel",
                         "entries": [{"id": "ze1", "capabilityId": "c2", "applicationId": "a2", "note": "x"}]},
-                       {"id": "z2", "name": "Leer", "targetDate": "", "entries": []}],
+                       {"id": "z2", "name": "Leer", "targetDate": "", "description": "", "entries": []}],
     }
 
 

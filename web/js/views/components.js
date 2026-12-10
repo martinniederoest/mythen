@@ -1,4 +1,5 @@
 import { store } from '../store.js';
+import { itemLink } from './factsheet.js';
 import { el, badge, eolUrgency, formatDate } from '../helpers.js';
 
 const URGENCY_ORDER = ['Critical', 'Warning', 'OK', 'Unknown'];
@@ -43,7 +44,7 @@ export function render(container) {
       const usedBy = applications.filter((a) => (a.componentIds || []).includes(c.id)).map((a) => a.name).join(', ');
       const urgency = eolUrgency(c.eolDate || c.eosDate);
       tbody.appendChild(el('tr', {}, [
-        el('td', { text: c.name }),
+        el('td', {}, [itemLink('components', c)]),
         el('td', { text: c.category }),
         el('td', { text: formatDate(c.eolDate) }),
         el('td', { text: formatDate(c.eosDate) }),

@@ -30,6 +30,12 @@ localStorage). Neu:
   gehören zu einer Domain; Segment-Seite, Applikationsliste, Kostenübersicht (Kosten pro Domain), Management-Roadmap,
   Dashboard und Portfolio (Farbe nach Domain) zeigen die Domain. Excel-Blatt «Domains», Spalte «Domain» bei Segmenten.
   Bestehende Daten erhalten beim Öffnen die vier Standard-Domains; bekannte Segmente werden zugeordnet.
+- **Zusatzattribute (Prüfung 10.12.2026):** Bemerkungen auf jedem Objekt (auch in Excel); Reifegrad und strategische
+  Bedeutung je Capability; Version und Lizenzmodell je Komponente; Ansprechperson und Website je Vendor; Link je
+  Applikation; Projektleitung und Fortschritt je Projekt; Status je Epic; Eintrittswahrscheinlichkeit, Massnahmen und
+  Fälligkeit je Risiko; Beschreibung je Segment und Zielbild. Namen in den Listen öffnen den Steckbrief.
+- **Tests:** [docs/testfaelle.md](docs/testfaelle.md) (Server- und Browser-Tests), Pen-Test:
+  [docs/pentest-2026-12-10.md](docs/pentest-2026-12-10.md).
 
 ## Wo sie läuft
 

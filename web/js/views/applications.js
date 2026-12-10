@@ -1,4 +1,5 @@
 import { store } from '../store.js';
+import { itemLink } from './factsheet.js';
 import { el, badge, sortedCapabilities, capabilityLabel, multiSelectCheckboxes, getCheckedValues, timeQuadrant, formatCurrency, segmentBadge, domainOfSegment, segmentsByDomain } from '../helpers.js';
 
 export function render(container) {
@@ -44,7 +45,7 @@ export function render(container) {
       const quadrant = timeQuadrant(app);
       const segment = segments.find((s) => s.id === app.segmentId);
       tbody.appendChild(el('tr', {}, [
-        el('td', { text: app.name }),
+        el('td', {}, [itemLink('applications', app)]),
         el('td', { text: app.owner || '–' }),
         el('td', { text: domainOfSegment(app.segmentId, segments, domains)?.name || '–' }),
         el('td', {}, segment ? [segmentBadge(segment.name, segment.id, segments)] : ['–']),

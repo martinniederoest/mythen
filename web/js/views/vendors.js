@@ -1,4 +1,5 @@
 import { store } from '../store.js';
+import { itemLink } from './factsheet.js';
 import { el, badge, formatCurrency, formatDate } from '../helpers.js';
 
 export function render(container) {
@@ -36,7 +37,7 @@ export function render(container) {
       const apps = applications.filter((a) => (a.vendorIds || []).includes(v.id));
       const flag = apps.length > 1 ? ' ⚠ mehrere Apps – Konsolidierung prüfen' : '';
       tbody.appendChild(el('tr', {}, [
-        el('td', { text: v.name }),
+        el('td', {}, [itemLink('vendors', v)]),
         el('td', {}, [badge(v.criticality, v.criticality)]),
         el('td', { text: '★'.repeat(Number(v.qualityRating) || 0) || '–' }),
         el('td', { text: formatDate(v.contractEnd) }),
