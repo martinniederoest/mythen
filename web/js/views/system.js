@@ -55,7 +55,7 @@ export function createTenantsView(onChanged) {
               try { await api.patch(`tenants/${t.id}`, { name: name.trim() }); onChanged(); load(); } catch (err) { notify(err.message, 'error'); }
             } }),
             el('button', { class: 'btn small danger', text: 'Löschen', onclick: async () => {
-              const typed = prompt(`Mandant "${t.name}" mit allen Daten und Verlauf löschen? Konten, die nur zu diesem Mandanten gehören, werden auch gelöscht.\n\nZur Bestätigung den Namen eingeben:`);
+              const typed = prompt(`Mandant "${t.name}" mit allen Daten und Verlauf löschen? Die Benutzerkonten bleiben bestehen (unter Alle Konten).\n\nZur Bestätigung den Namen eingeben:`);
               if (typed === null) return;
               if (typed.trim() !== t.name) { notify('Name stimmt nicht, nichts gelöscht.', 'error'); return; }
               try { await api.del(`tenants/${t.id}`); notify('Mandant gelöscht.', 'success'); onChanged(); load(); } catch (err) { notify(err.message, 'error'); }
@@ -73,7 +73,7 @@ export function createAccountsView(me) {
   return function render(container) {
     const wrapper = el('div', { class: 'view' });
     wrapper.appendChild(el('h2', { text: 'Alle Konten' }));
-    wrapper.appendChild(el('p', { class: 'hint', text: 'Konten mit ihren Mandanten. Benutzer einem Mandanten zuordnen: im Mandanten unter Administration → Benutzer (bestehende Namen kann nur ein Systemadmin hinzufügen). Hier zusätzlich: Systemadmins anlegen.' }));
+    wrapper.appendChild(el('p', { class: 'hint', text: 'Konten mit ihren Mandanten. Benutzer einem Mandanten zuordnen: im Mandanten unter Administration → Benutzer (bestehende Namen kann nur ein Systemadmin hinzufügen). Hier zusätzlich: Systemadmins anlegen. Konten werden nie gelöscht, nur gesperrt.' }));
     const notice = el('div');
     const nameInput = el('input', { type: 'text', placeholder: 'Benutzername', required: 'true', pattern: '[A-Za-z0-9._@\\-]+' });
     const form = el('form', { class: 'inline-form' }, [nameInput, el('button', { type: 'submit', class: 'btn primary', text: '+ Systemadmin' })]);
@@ -95,7 +95,6 @@ export function createAccountsView(me) {
       try {
         const res = await api.patch(`admin/users/${u.id}`, body);
         if (res.oneTimePassword) showPassword(notice, u.username, res.oneTimePassword);
-        if (res.deleted) notify(`${u.username} gehörte zu keinem Mandanten mehr und wurde gelöscht.`, 'success');
       } catch (err) { notify(err.message, 'error'); }
       load();
     }
@@ -111,7 +110,7 @@ export function createAccountsView(me) {
           const tenants = u.tenants.map((t) => `${t.name} (${ROLE_LABELS[t.role]})`).join(', ');
           return el('tr', { class: u.active ? '' : 'inactive' }, [
             el('td', { text: u.username + (isMe ? ' (du)' : '') }),
-            el('td', { text: [u.isSuperadmin ? 'Systemadmin' : '', tenants].filter(Boolean).join(' · ') || '–' }),
+            el('td', { text: [u.isSuperadmin ? 'Systemadmin' : '', tenants].filter(Boolean).join(' · ') || 'kein Mandant' }),
             el('td', { text: u.active ? (u.mustChangePassword ? 'Einmalpasswort offen' : 'aktiv') : 'gesperrt' }),
             el('td', { text: fmtTs(u.lastLogin) }),
             el('td', {}, [
@@ -120,10 +119,6 @@ export function createAccountsView(me) {
               } }),
               isMe ? null : el('button', { class: 'btn small', text: u.isSuperadmin ? 'Systemadmin entziehen' : 'Zum Systemadmin', onclick: () => patch(u, { isSuperadmin: !u.isSuperadmin }) }),
               isMe ? null : el('button', { class: 'btn small', text: u.active ? 'Sperren' : 'Entsperren', onclick: () => patch(u, { active: !u.active }) }),
-              isMe ? null : el('button', { class: 'btn small danger', text: 'Löschen', onclick: async () => {
-                if (!confirm(`Konto ${u.username} ganz löschen (alle Mandanten)?`)) return;
-                try { await api.del(`admin/users/${u.id}`); load(); } catch (err) { notify(err.message, 'error'); }
-              } })
             ])
           ]);
         }))

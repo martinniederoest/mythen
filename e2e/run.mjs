@@ -236,6 +236,7 @@ try {
     await pwEl.waitFor();
     viewerPw = (await pwEl.innerText()).trim();
     expect(viewerPw.length >= 10, 'kein Einmalpasswort');
+    await page.waitForSelector('#app tr.system-admin:has-text("martin")');
   });
 
   await step('E2E-13 Leser sieht alles, kann nichts ändern', async () => {

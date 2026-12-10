@@ -43,7 +43,7 @@ def test_superadmin_manages_tenants(clients):
     assert admin.patch(f"/api/tenants/{tid}", json={"name": "Hack"}).status_code == 403
 
 
-def test_delete_tenant_removes_its_only_accounts(clients):
+def test_delete_tenant_keeps_all_accounts(clients):
     root, a = clients["root"], clients["A"]
     root.post(f"/api/t/{a}/users", json={"username": "editor", "role": "viewer"})  # 409: already member
     b = clients["B"]
@@ -51,7 +51,7 @@ def test_delete_tenant_removes_its_only_accounts(clients):
     assert root.delete(f"/api/tenants/{a}").status_code == 200
     assert root.delete(f"/api/tenants/{a}").status_code == 404
     names = {u["username"] for u in root.get("/api/admin/users").json()}
-    assert "admin" not in names and "viewer" not in names  # only in A -> gone
+    assert "admin" in names and "viewer" in names  # only in A -> account stays, without tenant
     assert "editor" in names and "badmin" in names and "root" in names
 
 

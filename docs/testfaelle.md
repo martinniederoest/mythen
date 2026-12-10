@@ -35,8 +35,17 @@ wenn beide Teile grün sind.
 | test_other_tenant_is_invisible | IDOR: fremde Mandanten, Verlaufs- und Benutzer-IDs → 404 |
 | test_system_endpoints_only_for_superadmin | System-Endpunkte nur für Systemadmins |
 | test_mass_assignment_ignored | Zusätzliche Felder (isSuperadmin) wirken nicht |
-| test_tenant_isolation, test_superadmin_manages_tenants, test_delete_tenant_removes_its_only_accounts | Mandanten anlegen, umbenennen, löschen, trennen |
+| test_tenant_isolation, test_superadmin_manages_tenants, test_delete_tenant_keeps_all_accounts | Mandanten anlegen, umbenennen, löschen (Konten bleiben), trennen |
 | test_only_admins_manage_users … test_superadmin_accounts | Benutzerverwaltung, letzter Admin, Selbstschutz |
+| test_tenant_user_list_shows_system_admins | Benutzerliste im Mandanten zeigt auch Systemadmins (nur lesend) |
+
+## Konten werden nie gelöscht (`tests/test_accounts_kept.py`, Entscheid 10.12.2026)
+
+| Test | Prüft |
+|---|---|
+| test_no_code_deletes_accounts | Kein Code löscht Zeilen der Tabelle users |
+| test_docker_keeps_database_in_volume | Datenbank liegt im Docker-Volume /data (überlebt Updates) |
+| test_updates_and_data_changes_keep_accounts | Neustart, Musterdaten, Excel-Import, Wiederherstellen, Entfernen aus Mandant, Systemadmin entziehen, Mandant löschen: alle Konten bleiben; Konto-Löschen gibt es nicht (405) |
 
 ## Daten, Verlauf, Musterdaten (`tests/test_data.py`, `tests/test_tenants.py`)
 
@@ -91,7 +100,7 @@ wenn beide Teile grün sind.
 | E2E-09 | Portfolio nach Domain färben |
 | E2E-10 | Excel exportieren, prüfen, übernehmen; Kommentare bleiben |
 | E2E-11 | Verlauf wiederherstellen |
-| E2E-12 | Benutzer (Leser) anlegen, Einmalpasswort |
+| E2E-12 | Benutzer (Leser) anlegen, Einmalpasswort, Systemadmin in der Liste |
 | E2E-13 | Leser: Nur-Lese-Ansicht, Speichern wird vom Server abgelehnt |
 | E2E-14 | Mandant anlegen und wechseln |
 | E2E-15 | Abmelden |
