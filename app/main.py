@@ -244,7 +244,7 @@ def get_data(access=Depends(auth.require("viewer"))):
     with db.tx() as conn:
         row = _read_dataset(conn, access.tenant_id)
     return {"version": row["version"], "updatedAt": row["updated_at"], "updatedBy": row["updated_by"],
-            "role": access.role, "data": json.loads(row["data"])}
+            "role": access.role, "data": model.normalize(json.loads(row["data"]))}
 
 
 class DataIn(BaseModel):
@@ -261,7 +261,7 @@ async def put_data(request: Request, access=Depends(auth.require("editor"))):
         body = DataIn.model_validate_json(raw)
     except Exception:
         raise HTTPException(status_code=422, detail="Ungültige Daten.")
-    errors = model.check_dataset(body.data)
+    errors = model.check_dataset(model.normalize(body.data))
     if errors:
         raise HTTPException(status_code=422, detail="; ".join(errors[:5]))
     with db.tx() as conn:
@@ -325,6 +325,7 @@ async def excel_import(
             row = _read_dataset(conn, access.tenant_id)
             if version is not None and row["version"] != version:
                 raise HTTPException(status_code=409, detail="Die Daten wurden inzwischen geändert. Bitte neu prüfen.")
+            excel.keep_comments(json.loads(row["data"]), result.data)
             out["version"] = _store_dataset(
                 conn, access, result.data, "excel_import",
                 f"{file.filename}: " + ", ".join(f"{k}={v}" for k, v in result.counts.items()),

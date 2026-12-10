@@ -1,0 +1,278 @@
+// Fact-Sheet-Typen der App (angelehnt an das SAP-LeanIX-Metamodell) mit ihren Attributen.
+// Grundlage für Inventar, Steckbrief, Vollständigkeit, die generischen Erfassungsseiten und Reports.
+// Feldarten: text, textarea, select (options), date, number, int (min/max), ref (target), refs (target).
+
+export const LIFECYCLE_STATUSES = ['Plan', 'Active', 'PhaseOut', 'Retired'];
+export const PROJECT_STATUSES = ['Planned', 'Active', 'Done'];
+export const LEVELS = ['Low', 'Medium', 'High', 'Critical'];
+export const STRATEGIC_VALUES = ['Low', 'Medium', 'High'];
+export const COMPONENT_CATEGORIES = ['Database', 'Framework', 'OS', 'Middleware', 'Language', 'Infrastructure'];
+export const RISK_STATUSES = ['Open', 'Mitigated', 'Accepted'];
+export const HOSTING_TYPES = ['On-Premise', 'Private Cloud', 'IaaS', 'PaaS', 'SaaS'];
+export const ORGANIZATION_TYPES = ['Geschäftsbereich', 'Abteilung', 'Team', 'Region', 'Gesellschaft', 'Extern'];
+export const PROCESS_TYPES = ['Prozess', 'Wertstrom', 'Customer Journey'];
+export const OBJECTIVE_STATUSES = ['Geplant', 'Auf Kurs', 'Gefährdet', 'Verfehlt', 'Erreicht'];
+export const DATA_CLASSIFICATIONS = ['Öffentlich', 'Intern', 'Vertraulich', 'Streng vertraulich'];
+export const INTERFACE_FREQUENCIES = ['Echtzeit', 'Stündlich', 'Täglich', 'Wöchentlich', 'Bei Bedarf'];
+export const INTERFACE_TECHNOLOGIES = ['REST', 'SOAP', 'Messaging', 'Datei', 'Datenbank', 'Andere'];
+export const TECH_RESOLUTIONS = ['Standard', 'Zulässig', 'Auslaufend', 'Verboten'];
+
+// Felder, die jedes Fact Sheet zusätzlich hat (im Steckbrief bearbeitbar).
+export const COMMON_FIELDS = [
+  { key: 'responsible', label: 'Verantwortlich', kind: 'text' },
+  { key: 'accountable', label: 'Rechenschaftspflichtig', kind: 'text' },
+  { key: 'tags', label: 'Tags', kind: 'tags' }
+];
+
+export const FACT_SHEETS = [
+  {
+    collection: 'objectives', label: 'Strategisches Ziel', plural: 'Strategische Ziele', route: '/objectives', generic: true,
+    hint: 'Unternehmensziele, an denen sich Initiativen und Capabilities ausrichten.',
+    fields: [
+      { key: 'name', label: 'Name', kind: 'text', required: true },
+      { key: 'description', label: 'Beschreibung', kind: 'textarea' },
+      { key: 'kpi', label: 'Messgrösse (KPI)', kind: 'text' },
+      { key: 'targetDate', label: 'Zieldatum', kind: 'date' },
+      { key: 'status', label: 'Status', kind: 'select', options: OBJECTIVE_STATUSES, default: 'Geplant' },
+      { key: 'progress', label: 'Fortschritt (%)', kind: 'int', min: 0, max: 100 },
+      { key: 'capabilityIds', label: 'Capabilities', kind: 'refs', target: 'capabilities' },
+      { key: 'projectIds', label: 'Projekte', kind: 'refs', target: 'projects' }
+    ]
+  },
+  {
+    collection: 'capabilities', label: 'Business Capability', plural: 'Business Capabilities', route: '/capabilities',
+    fields: [
+      { key: 'name', label: 'Name', kind: 'text', required: true },
+      { key: 'parentId', label: 'Übergeordnet', kind: 'ref', target: 'capabilities' },
+      { key: 'description', label: 'Beschreibung', kind: 'textarea' }
+    ]
+  },
+  {
+    collection: 'processes', label: 'Prozess / Wertstrom', plural: 'Prozesse & Wertströme', route: '/processes', generic: true,
+    hint: 'Geschäftsprozesse, Wertströme und Customer Journeys (Business Context) mit den unterstützenden Capabilities.',
+    fields: [
+      { key: 'name', label: 'Name', kind: 'text', required: true },
+      { key: 'type', label: 'Art', kind: 'select', options: PROCESS_TYPES, default: 'Prozess' },
+      { key: 'parentId', label: 'Übergeordnet', kind: 'ref', target: 'processes' },
+      { key: 'description', label: 'Beschreibung', kind: 'textarea' },
+      { key: 'capabilityIds', label: 'Capabilities', kind: 'refs', target: 'capabilities' }
+    ]
+  },
+  {
+    collection: 'organizations', label: 'Organisation', plural: 'Organisationen', route: '/organizations', generic: true,
+    hint: 'Geschäftsbereiche, Abteilungen, Teams und Regionen – wer nutzt welche Applikation.',
+    fields: [
+      { key: 'name', label: 'Name', kind: 'text', required: true },
+      { key: 'type', label: 'Art', kind: 'select', options: ORGANIZATION_TYPES, default: 'Abteilung' },
+      { key: 'parentId', label: 'Übergeordnet', kind: 'ref', target: 'organizations' },
+      { key: 'description', label: 'Beschreibung', kind: 'textarea' },
+      { key: 'headcount', label: 'Mitarbeitende', kind: 'int', min: 0 }
+    ]
+  },
+  {
+    collection: 'segments', label: 'Segment', plural: 'Segmente', route: '/segments',
+    fields: [{ key: 'name', label: 'Name', kind: 'text', required: true }]
+  },
+  {
+    collection: 'applications', label: 'Applikation', plural: 'Applikationen', route: '/applications',
+    fields: [
+      { key: 'name', label: 'Name', kind: 'text', required: true },
+      { key: 'description', label: 'Beschreibung', kind: 'textarea' },
+      { key: 'owner', label: 'Owner', kind: 'text' },
+      { key: 'lifecycleStatus', label: 'Lifecycle-Status', kind: 'select', options: LIFECYCLE_STATUSES },
+      { key: 'lifecycleDates.planned', label: 'Geplant', kind: 'date' },
+      { key: 'lifecycleDates.activeFrom', label: 'Aktiv ab', kind: 'date' },
+      { key: 'lifecycleDates.phaseOutFrom', label: 'Phase-Out ab', kind: 'date' },
+      { key: 'lifecycleDates.retiredFrom', label: 'Retired ab', kind: 'date' },
+      { key: 'businessCriticality', label: 'Geschäftskritikalität', kind: 'select', options: LEVELS },
+      { key: 'technicalFit', label: 'Technical Fit', kind: 'int', min: 1, max: 5 },
+      { key: 'businessFit', label: 'Business Fit', kind: 'int', min: 1, max: 5 },
+      { key: 'annualCost', label: 'Jahreskosten', kind: 'number', min: 0 },
+      { key: 'hostingType', label: 'Betriebsart', kind: 'select', options: HOSTING_TYPES, extra: true },
+      { key: 'userCount', label: 'Anzahl Nutzende', kind: 'int', min: 0, extra: true },
+      { key: 'segmentId', label: 'Segment', kind: 'ref', target: 'segments' },
+      { key: 'successorApplicationId', label: 'Nachfolger', kind: 'ref', target: 'applications' },
+      { key: 'capabilityIds', label: 'Capabilities', kind: 'refs', target: 'capabilities' },
+      { key: 'processIds', label: 'Unterstützte Prozesse', kind: 'refs', target: 'processes', extra: true },
+      { key: 'organizationIds', label: 'Nutzende Organisationen', kind: 'refs', target: 'organizations', extra: true },
+      { key: 'platformId', label: 'Plattform', kind: 'ref', target: 'platforms', extra: true },
+      { key: 'vendorIds', label: 'Vendoren', kind: 'refs', target: 'vendors' },
+      { key: 'componentIds', label: 'IT-Komponenten', kind: 'refs', target: 'components' }
+    ]
+  },
+  {
+    collection: 'platforms', label: 'Plattform', plural: 'Plattformen', route: '/platforms', generic: true,
+    hint: 'Gruppierung von Applikationen zu technischen oder fachlichen Plattformen (z. B. ERP, Datenplattform).',
+    fields: [
+      { key: 'name', label: 'Name', kind: 'text', required: true },
+      { key: 'description', label: 'Beschreibung', kind: 'textarea' },
+      { key: 'lifecycleStatus', label: 'Lifecycle-Status', kind: 'select', options: LIFECYCLE_STATUSES, default: 'Active' }
+    ]
+  },
+  {
+    collection: 'interfaces', label: 'Schnittstelle', plural: 'Schnittstellen', route: '/interfaces', generic: true,
+    hint: 'Datenflüsse zwischen Applikationen: wer liefert, wer bezieht, welche Daten, wie oft und womit.',
+    fields: [
+      { key: 'name', label: 'Name', kind: 'text', required: true },
+      { key: 'providerApplicationId', label: 'Liefernde Applikation', kind: 'ref', target: 'applications', required: true },
+      { key: 'consumerApplicationId', label: 'Beziehende Applikation', kind: 'ref', target: 'applications', required: true },
+      { key: 'dataObjectIds', label: 'Datenobjekte', kind: 'refs', target: 'dataObjects' },
+      { key: 'technology', label: 'Technologie', kind: 'select', options: INTERFACE_TECHNOLOGIES, default: 'REST' },
+      { key: 'frequency', label: 'Häufigkeit', kind: 'select', options: INTERFACE_FREQUENCIES, default: 'Täglich' },
+      { key: 'businessCriticality', label: 'Kritikalität', kind: 'select', options: LEVELS, default: 'Medium' },
+      { key: 'componentIds', label: 'IT-Komponenten', kind: 'refs', target: 'components' },
+      { key: 'description', label: 'Beschreibung', kind: 'textarea' }
+    ]
+  },
+  {
+    collection: 'dataObjects', label: 'Datenobjekt', plural: 'Datenobjekte', route: '/data-objects', generic: true,
+    hint: 'Fachliche Datenobjekte (z. B. Kunde, Messwert) mit Schutzbedarf.',
+    fields: [
+      { key: 'name', label: 'Name', kind: 'text', required: true },
+      { key: 'parentId', label: 'Übergeordnet', kind: 'ref', target: 'dataObjects' },
+      { key: 'classification', label: 'Klassifizierung', kind: 'select', options: DATA_CLASSIFICATIONS, default: 'Intern' },
+      { key: 'personalData', label: 'Personendaten', kind: 'select', options: ['Nein', 'Ja'], default: 'Nein' },
+      { key: 'description', label: 'Beschreibung', kind: 'textarea' }
+    ]
+  },
+  {
+    collection: 'components', label: 'IT-Komponente', plural: 'IT-Komponenten', route: '/obsolescence',
+    fields: [
+      { key: 'name', label: 'Name', kind: 'text', required: true },
+      { key: 'category', label: 'Kategorie', kind: 'select', options: COMPONENT_CATEGORIES },
+      { key: 'techCategoryId', label: 'Technologie-Kategorie', kind: 'ref', target: 'techCategories', extra: true },
+      { key: 'resolution', label: 'Technologie-Bewertung', kind: 'select', options: TECH_RESOLUTIONS, extra: true },
+      { key: 'vendorId', label: 'Hersteller', kind: 'ref', target: 'vendors', extra: true },
+      { key: 'eolDate', label: 'End-of-Life', kind: 'date' },
+      { key: 'eosDate', label: 'End-of-Support', kind: 'date' },
+      { key: 'riskNotes', label: 'Risiko-Notizen', kind: 'textarea' }
+    ]
+  },
+  {
+    collection: 'techCategories', label: 'Technologie-Kategorie', plural: 'Technologie-Kategorien', route: '/tech-categories', generic: true,
+    hint: 'Gliederung der IT-Komponenten (Tech-Stack), z. B. Datenbanken > Relational.',
+    fields: [
+      { key: 'name', label: 'Name', kind: 'text', required: true },
+      { key: 'parentId', label: 'Übergeordnet', kind: 'ref', target: 'techCategories' },
+      { key: 'description', label: 'Beschreibung', kind: 'textarea' }
+    ]
+  },
+  {
+    collection: 'vendors', label: 'Vendor', plural: 'Vendoren', route: '/vendors',
+    fields: [
+      { key: 'name', label: 'Name', kind: 'text', required: true },
+      { key: 'criticality', label: 'Kritikalität', kind: 'select', options: LEVELS },
+      { key: 'qualityRating', label: 'Qualität', kind: 'int', min: 0, max: 5 },
+      { key: 'contractEnd', label: 'Vertragsende', kind: 'date' },
+      { key: 'annualCost', label: 'Jahreskosten', kind: 'number', min: 0 }
+    ]
+  },
+  {
+    collection: 'projects', label: 'Projekt', plural: 'Projekte', route: '/projects',
+    fields: [
+      { key: 'name', label: 'Name', kind: 'text', required: true },
+      { key: 'description', label: 'Beschreibung', kind: 'textarea' },
+      { key: 'status', label: 'Status', kind: 'select', options: PROJECT_STATUSES },
+      { key: 'startDate', label: 'Start', kind: 'date' },
+      { key: 'endDate', label: 'Ende', kind: 'date' },
+      { key: 'budget', label: 'Budget', kind: 'number', min: 0, extra: true },
+      { key: 'strategicValue', label: 'Strategischer Wert', kind: 'select', options: STRATEGIC_VALUES },
+      { key: 'riskLevel', label: 'Risiko', kind: 'select', options: STRATEGIC_VALUES },
+      { key: 'capabilityIds', label: 'Capabilities', kind: 'refs', target: 'capabilities' },
+      { key: 'applicationIds', label: 'Applikationen', kind: 'refs', target: 'applications' }
+    ]
+  },
+  {
+    collection: 'epics', label: 'Epic', plural: 'Epics', route: '/epics',
+    fields: [
+      { key: 'name', label: 'Name', kind: 'text', required: true },
+      { key: 'description', label: 'Beschreibung', kind: 'textarea' },
+      { key: 'startDate', label: 'Start', kind: 'date' },
+      { key: 'endDate', label: 'Ende', kind: 'date' },
+      { key: 'capabilityIds', label: 'Capabilities', kind: 'refs', target: 'capabilities' },
+      { key: 'applicationIds', label: 'Applikationen', kind: 'refs', target: 'applications' },
+      { key: 'projectIds', label: 'Projekte', kind: 'refs', target: 'projects' }
+    ]
+  },
+  {
+    collection: 'riskFindings', label: 'Risiko', plural: 'Risiken', route: '/risks', nameKey: 'title',
+    fields: [
+      { key: 'title', label: 'Titel', kind: 'text', required: true },
+      { key: 'severity', label: 'Schweregrad', kind: 'select', options: LEVELS },
+      { key: 'status', label: 'Status', kind: 'select', options: RISK_STATUSES },
+      { key: 'description', label: 'Beschreibung', kind: 'textarea' }
+    ]
+  },
+  {
+    collection: 'zielbilder', label: 'Zielbild', plural: 'Zielbilder', route: '/zielbild',
+    fields: [
+      { key: 'name', label: 'Name', kind: 'text', required: true },
+      { key: 'targetDate', label: 'Zieldatum', kind: 'date' }
+    ]
+  }
+];
+
+export const NEW_COLLECTIONS = FACT_SHEETS.filter((f) => f.generic).map((f) => f.collection);
+
+export function sheetFor(collection) {
+  return FACT_SHEETS.find((f) => f.collection === collection);
+}
+
+export function nameOf(item, sheet) {
+  return item ? String(item[sheet?.nameKey || 'name'] ?? '') : '';
+}
+
+export function getValue(item, key) {
+  if (!key.includes('.')) return item[key];
+  const [outer, inner] = key.split('.');
+  return (item[outer] || {})[inner];
+}
+
+export function setValue(item, key, value) {
+  if (!key.includes('.')) { item[key] = value; return; }
+  const [outer, inner] = key.split('.');
+  item[outer] = { ...(item[outer] || {}), [inner]: value };
+}
+
+export function isFilled(value) {
+  if (Array.isArray(value)) return value.length > 0;
+  return value !== undefined && value !== null && value !== '' && value !== 0;
+}
+
+// Vollständigkeit 0..100 über die Attribute des Typs plus Verantwortlich (wie die Completion in LeanIX).
+// Folgefelder, die nur in bestimmten Phasen Sinn ergeben (Phase-Out, Retired, Nachfolger), zählen nicht.
+const OPTIONAL_KEYS = new Set(['parentId', 'lifecycleDates.phaseOutFrom', 'lifecycleDates.retiredFrom',
+  'successorApplicationId', 'eosDate', 'riskNotes', 'platformId', 'componentIds']);
+
+export function completeness(item, sheet) {
+  const keys = sheet.fields.filter((f) => !OPTIONAL_KEYS.has(f.key)).map((f) => f.key).concat(['responsible']);
+  const missing = keys.filter((k) => !isFilled(getValue(item, k)));
+  const score = Math.round(((keys.length - missing.length) / keys.length) * 100);
+  const labels = missing.map((k) => (sheet.fields.find((f) => f.key === k) || COMMON_FIELDS.find((f) => f.key === k)).label);
+  return { score, missing: labels };
+}
+
+// Alle Verweise auf ein Objekt (eingehende Beziehungen) über alle Fact-Sheet-Typen.
+export function incomingRelations(data, collection, id) {
+  const out = [];
+  FACT_SHEETS.forEach((sheet) => {
+    (data[sheet.collection] || []).forEach((item) => {
+      sheet.fields.forEach((f) => {
+        if ((f.kind === 'ref' || f.kind === 'refs') && f.target === collection) {
+          const v = getValue(item, f.key);
+          if (v === id || (Array.isArray(v) && v.includes(id))) out.push({ sheet, item, field: f });
+        }
+      });
+    });
+  });
+  (data.riskFindings || []).forEach((r) => {
+    const target = r.targetType === 'component' ? 'components' : 'applications';
+    if (target === collection && r.targetId === id) out.push({ sheet: sheetFor('riskFindings'), item: r, field: { label: 'Betrifft' } });
+  });
+  (data.zielbilder || []).forEach((z) => {
+    if ((z.entries || []).some((e) => e.capabilityId === id || e.applicationId === id)) {
+      out.push({ sheet: sheetFor('zielbilder'), item: z, field: { label: 'Zuordnung' } });
+    }
+  });
+  return out;
+}

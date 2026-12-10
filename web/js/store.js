@@ -1,6 +1,7 @@
 import { api, ApiError } from './api.js';
+import { FACT_SHEETS, getValue, setValue } from './schema.js';
 
-const DATA_VERSION = 1;
+const DATA_VERSION = 2;
 
 const LIFECYCLE_STATUSES = ['Plan', 'Active', 'PhaseOut', 'Retired'];
 const PROJECT_STATUSES = ['Planned', 'Active', 'Done'];
@@ -17,7 +18,7 @@ function uid() {
 const DEFAULT_SEGMENT_NAMES = ['System Operations', 'Operational Planning & Optimization', 'Market Operations', 'Data & Development'];
 
 function migrate(parsed) {
-  ['components', 'vendors', 'riskFindings', 'segments', 'epics'].forEach((key) => {
+  FACT_SHEETS.map((f) => f.collection).forEach((key) => {
     if (!Array.isArray(parsed[key])) parsed[key] = [];
   });
   parsed.epics.forEach((epic) => {
@@ -48,6 +49,10 @@ function migrate(parsed) {
   return parsed;
 }
 
+function needsMigration(data) {
+  return data.version !== DATA_VERSION || FACT_SHEETS.some((f) => !Array.isArray(data[f.collection]));
+}
+
 // ---- Persistence: the shared dataset lives on the server (GET/PUT api/data). Changes are kept in memory at once
 // and sent in the background; saves run one after another so the version check stays correct.
 let state = null;
@@ -69,7 +74,7 @@ async function init() {
   const res = await api.get(api.t('data'));
   serverVersion = res.version;
   state = res.data;
-  if (state.version !== DATA_VERSION || !Array.isArray(state.epics) || !Array.isArray(state.segments)) {
+  if (needsMigration(state)) {
     state = migrate(state);
   }
   return { updatedAt: res.updatedAt, updatedBy: res.updatedBy };
@@ -165,8 +170,46 @@ function remove(collection, id) {
   if (collection === 'segments') {
     state.applications.forEach((a) => { if (a.segmentId === id) a.segmentId = null; });
   }
+  // All other references (new fact sheet types and extra attributes) are cleaned up from the schema.
+  FACT_SHEETS.forEach((sheet) => {
+    (state[sheet.collection] || []).forEach((item) => {
+      sheet.fields.forEach((f) => {
+        if (f.target !== collection) return;
+        const v = getValue(item, f.key);
+        if (f.kind === 'ref' && v === id) setValue(item, f.key, null);
+        if (f.kind === 'refs' && Array.isArray(v) && v.includes(id)) setValue(item, f.key, v.filter((x) => x !== id));
+      });
+    });
+  });
 
   save();
+}
+
+let currentUser = '';
+
+function setUser(name) {
+  currentUser = name;
+}
+
+function addComment(collection, id, text) {
+  const item = get(collection, id);
+  if (!item) return null;
+  if (!Array.isArray(item.comments)) item.comments = [];
+  const comment = { id: uid(), author: currentUser, ts: new Date().toISOString(), text };
+  item.comments.push(comment);
+  save();
+  return comment;
+}
+
+function removeComment(collection, id, commentId) {
+  const item = get(collection, id);
+  if (!item || !Array.isArray(item.comments)) return;
+  item.comments = item.comments.filter((c) => c.id !== commentId);
+  save();
+}
+
+function snapshot() {
+  return state;
 }
 
 function addZielbildEntry(zielbildId, entry) {
@@ -229,6 +272,10 @@ export const store = {
   exportData,
   importData,
   loadSample,
+  setUser,
+  addComment,
+  removeComment,
+  snapshot,
   replaceAll,
   init,
   onStatus,

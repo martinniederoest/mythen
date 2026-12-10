@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import uuid
 
-DATA_VERSION = 1
+DATA_VERSION = 2
 
-COLLECTIONS = [
+V1_COLLECTIONS = [
     "capabilities", "applications", "projects", "zielbilder", "components",
     "vendors", "riskFindings", "segments", "epics",
 ]
+# seit Datenversion 2 (LeanIX-Abgleich)
+V2_COLLECTIONS = ["objectives", "processes", "organizations", "platforms", "interfaces", "dataObjects", "techCategories"]
+COLLECTIONS = V1_COLLECTIONS + V2_COLLECTIONS
 
 LIFECYCLE_STATUSES = ["Plan", "Active", "PhaseOut", "Retired"]
 PROJECT_STATUSES = ["Planned", "Active", "Done"]
@@ -18,6 +21,15 @@ SEVERITY_LEVELS = ["Low", "Medium", "High", "Critical"]
 RISK_STATUSES = ["Open", "Mitigated", "Accepted"]
 STRATEGIC_VALUES = ["Low", "Medium", "High"]
 RISK_TARGET_TYPES = ["application", "component"]
+HOSTING_TYPES = ["On-Premise", "Private Cloud", "IaaS", "PaaS", "SaaS"]
+ORGANIZATION_TYPES = ["Geschäftsbereich", "Abteilung", "Team", "Region", "Gesellschaft", "Extern"]
+PROCESS_TYPES = ["Prozess", "Wertstrom", "Customer Journey"]
+OBJECTIVE_STATUSES = ["Geplant", "Auf Kurs", "Gefährdet", "Verfehlt", "Erreicht"]
+DATA_CLASSIFICATIONS = ["Öffentlich", "Intern", "Vertraulich", "Streng vertraulich"]
+INTERFACE_FREQUENCIES = ["Echtzeit", "Stündlich", "Täglich", "Wöchentlich", "Bei Bedarf"]
+INTERFACE_TECHNOLOGIES = ["REST", "SOAP", "Messaging", "Datei", "Datenbank", "Andere"]
+TECH_RESOLUTIONS = ["Standard", "Zulässig", "Auslaufend", "Verboten"]
+YES_NO = ["Nein", "Ja"]
 
 DEFAULT_SEGMENT_NAMES = [
     "System Operations", "Operational Planning & Optimization", "Market Operations", "Data & Development",
@@ -35,6 +47,15 @@ def empty_dataset() -> dict:
     for key in COLLECTIONS:
         data[key] = []
     data["segments"] = [{"id": uid(), "name": name} for name in DEFAULT_SEGMENT_NAMES]
+    return data
+
+
+def normalize(data: dict) -> dict:
+    """Fills collections that older datasets (version 1) do not have yet, so every client sees all lists."""
+    if isinstance(data, dict):
+        for key in V2_COLLECTIONS:
+            if key not in data:
+                data[key] = []
     return data
 
 

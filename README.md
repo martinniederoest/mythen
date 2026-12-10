@@ -18,6 +18,14 @@ localStorage). Neu:
 - **Verlauf:** die letzten 50 Datenstände bleiben erhalten und lassen sich wiederherstellen; Protokoll aller
   Anmeldungen und Änderungen.
 - Gleichzeitige Änderungen werden erkannt (Versionsnummer), nichts wird still überschrieben.
+- **Abgleich mit SAP LeanIX (Datenversion 2):** zusätzliche Bereiche *Strategische Ziele*, *Prozesse & Wertströme*,
+  *Organisationen*, *Plattformen*, *Schnittstellen*, *Datenobjekte*, *Technologie-Kategorien*; Zusatzattribute
+  (Betriebsart, Nutzende, Prozesse/Organisationen/Plattform je Applikation, Technologie-Kategorie, -Bewertung und
+  Hersteller je Komponente, Budget je Projekt); auf jedem Objekt Verantwortlich, Rechenschaftspflichtig, Tags und
+  Kommentare. *Inventar & Suche* über alle Typen, *Steckbrief* je Objekt mit Vollständigkeit und allen Verweisen.
+  Reports: *Dashboard*, *Schnittstellen-Landkarte*, *Portfolio-Bubble-Chart*, *Datenqualität*, *Nutzungs-Matrix*,
+  *Strategie-Übersicht*. Alle neuen Bereiche sind in der Excel-Vorlage; Kommentare bleiben beim Excel-Import erhalten.
+  Daten der Version 1 werden beim Laden automatisch ergänzt.
 
 ## Wo sie läuft
 

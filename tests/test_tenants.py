@@ -88,6 +88,45 @@ def test_sample_loads_every_collection_and_value(clients):
     for x in apps:
         assert set(x["capabilityIds"]) <= ids["capabilities"] and set(x["vendorIds"]) <= ids["vendors"]
         assert set(x["componentIds"]) <= ids["components"] and x["segmentId"] in ids["segments"]
+        assert set(x["processIds"]) <= ids["processes"] and set(x["organizationIds"]) <= ids["organizations"]
+        assert x["platformId"] is None or x["platformId"] in ids["platforms"]
+    # LeanIX-Erweiterung: alle Listenwerte der neuen Bereiche kommen vor
+    assert {x["hostingType"] for x in apps} == set(model.HOSTING_TYPES)
+    assert {x["type"] for x in data["organizations"]} == set(model.ORGANIZATION_TYPES)
+    assert {x["type"] for x in data["processes"]} == set(model.PROCESS_TYPES)
+    assert {x["status"] for x in data["objectives"]} == set(model.OBJECTIVE_STATUSES)
+    assert {x["classification"] for x in data["dataObjects"]} == set(model.DATA_CLASSIFICATIONS)
+    assert {x["personalData"] for x in data["dataObjects"]} == set(model.YES_NO)
+    assert {x["technology"] for x in data["interfaces"]} == set(model.INTERFACE_TECHNOLOGIES)
+    assert {x["frequency"] for x in data["interfaces"]} == set(model.INTERFACE_FREQUENCIES)
+    assert {x["businessCriticality"] for x in data["interfaces"]} == set(model.CRITICALITY_LEVELS)
+    assert {x["resolution"] for x in data["components"]} == set(model.TECH_RESOLUTIONS)
+    assert {x["lifecycleStatus"] for x in data["platforms"]} <= set(model.LIFECYCLE_STATUSES)
+    for key in ("processes", "organizations", "dataObjects", "techCategories"):
+        assert any(x["parentId"] for x in data[key]), key
+    for x in data["interfaces"]:
+        assert x["providerApplicationId"] in ids["applications"] and x["consumerApplicationId"] in ids["applications"]
+        assert set(x["dataObjectIds"]) <= ids["dataObjects"] and x["dataObjectIds"]
+    for x in data["objectives"]:
+        assert set(x["capabilityIds"]) <= ids["capabilities"] and set(x["projectIds"]) <= ids["projects"]
+    for x in data["components"]:
+        assert x["techCategoryId"] in ids["techCategories"]
+    assert all(p.get("budget") for p in data["projects"])
+    for key in ("applications", "components", "interfaces", "objectives", "organizations"):
+        assert any(x.get("responsible") and x.get("tags") for x in data[key]), key
+        assert any(not x.get("responsible") for x in data[key]), key  # Datenqualität hat etwas zu zeigen
+    assert any(x.get("comments") for x in apps)
+
+
+def test_old_dataset_gets_new_lists(clients):
+    """Daten aus Version 1 (ohne die neuen Bereiche) bleiben lesbar und speicherbar."""
+    ed, a = clients["editor"], clients["A"]
+    old = {"version": 1, **{k: [] for k in ["capabilities", "applications", "projects", "zielbilder", "components",
+                                            "vendors", "riskFindings", "segments", "epics"]}}
+    assert ed.put(f"/api/t/{a}/data", json={"version": 1, "data": old}).status_code == 200
+    data = ed.get(f"/api/t/{a}/data").json()["data"]
+    for key in model.COLLECTIONS:
+        assert data[key] == [], key
 
 
 def test_sample_roundtrips_through_excel():

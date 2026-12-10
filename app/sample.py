@@ -226,4 +226,211 @@ def sample_dataset() -> dict:
             entry("Bilanzgruppenmanagement", "BalanceHub"),
         ]},
     ]
+
+    _add_leanix_extensions(data, caps, apps, comps, vend, projs)
     return data
+
+
+def _add_leanix_extensions(data, caps, apps, comps, vend, projs) -> None:
+    """Datenversion 2: Ziele, Prozesse, Organisationen, Plattformen, Schnittstellen, Datenobjekte,
+    Technologie-Kategorien sowie Zusatzfelder, Verantwortliche, Tags und Kommentare."""
+    uid = model.uid
+
+    # ---- Organisationen (alle Arten, Hierarchie)
+    orgs: dict[str, dict] = {}
+
+    def org(name, typ, parent, desc, headcount):
+        orgs[name] = {"id": uid(), "name": name, "type": typ, "parentId": orgs[parent]["id"] if parent else None,
+                      "description": desc, "headcount": headcount}
+
+    org("Muster AG", "Gesellschaft", None, "Fiktive Netzbetreiberin.", 820)
+    org("Netze", "Geschäftsbereich", "Muster AG", "Betrieb und Planung des Netzes.", 430)
+    org("Netzführung", "Abteilung", "Netze", "Leitstelle im 24/7-Betrieb.", 120)
+    org("Leitstelle Ost", "Team", "Netzführung", "Schichtteam der Leitstelle.", 35)
+    org("Markt & Handel", "Geschäftsbereich", "Muster AG", "Energiemarkt und Abrechnung.", 90)
+    org("Finanzen & HR", "Abteilung", "Muster AG", "Unterstützende Funktionen.", 110)
+    org("Region Süd", "Region", "Netze", "Instandhaltung im Süden.", 80)
+    org("Externe Dienstleister", "Extern", None, "Partnerfirmen mit Zugriff auf Systeme.", 60)
+    data["organizations"] = list(orgs.values())
+
+    # ---- Prozesse / Wertströme / Customer Journeys
+    procs: dict[str, dict] = {}
+
+    def proc(name, typ, parent, desc, cap_names):
+        procs[name] = {"id": uid(), "name": name, "type": typ, "parentId": procs[parent]["id"] if parent else None,
+                       "description": desc, "capabilityIds": [caps[c]["id"] for c in cap_names]}
+
+    proc("Netz sicher betreiben", "Wertstrom", None, "Vom Messwert bis zur Schalthandlung.", ["Netzbetrieb"])
+    proc("Störung beheben", "Prozess", "Netz sicher betreiben", "Störung erkennen, eingrenzen, beheben.",
+         ["Störungsmanagement", "Netzführung"])
+    proc("Schaltung durchführen", "Prozess", "Netz sicher betreiben", "Schaltauftrag planen, freigeben, ausführen.",
+         ["Schaltauftragsmanagement", "Ausschaltplanung"])
+    proc("Anlage warten", "Prozess", None, "Inspektion und Wartung der Anlagen.", ["Instandhaltung"])
+    proc("Rechnung stellen", "Prozess", None, "Netznutzung abrechnen.", ["Fakturierung", "Bilanzgruppenmanagement"])
+    proc("Partner-Onboarding", "Customer Journey", None, "Neuer Marktpartner bis zur ersten Abrechnung.",
+         ["Bilanzgruppenmanagement", "Regelenergie"])
+    data["processes"] = list(procs.values())
+
+    # ---- Plattformen
+    plats = {
+        "Leitsystem-Plattform": {"id": uid(), "name": "Leitsystem-Plattform", "lifecycleStatus": "Active",
+                                 "description": "Alle Systeme der Echtzeit-Netzführung."},
+        "Daten-Plattform": {"id": uid(), "name": "Daten-Plattform", "lifecycleStatus": "Plan",
+                            "description": "Gemeinsame Datenhaltung und Auswertung."},
+        "Corporate-Plattform": {"id": uid(), "name": "Corporate-Plattform", "lifecycleStatus": "PhaseOut",
+                                "description": "Klassische Büro- und Verwaltungssysteme on-premise."},
+    }
+    data["platforms"] = list(plats.values())
+
+    # ---- Technologie-Kategorien (Hierarchie)
+    tcs: dict[str, dict] = {}
+
+    def tc(name, parent, desc=""):
+        tcs[name] = {"id": uid(), "name": name, "parentId": tcs[parent]["id"] if parent else None, "description": desc}
+
+    tc("Datenhaltung", None, "Datenbanken und Speicher.")
+    tc("Relationale Datenbanken", "Datenhaltung")
+    tc("Integration", None, "Messaging und Schnittstellen.")
+    tc("Laufzeitumgebungen", None, "Sprachen und Frameworks.")
+    tc("Betriebssysteme", None)
+    tc("Virtualisierung & Container", None)
+    data["techCategories"] = list(tcs.values())
+
+    comp_extra = {
+        "Oracle Database 12c": ("Relationale Datenbanken", "Verboten", None),
+        "PostgreSQL 16": ("Relationale Datenbanken", "Standard", None),
+        ".NET Framework 4.8": ("Laufzeitumgebungen", "Auslaufend", "Rheintal IT Services"),
+        "Spring Boot 3.3": ("Laufzeitumgebungen", "Zulässig", None),
+        "Windows Server 2016": ("Betriebssysteme", "Auslaufend", "Rheintal IT Services"),
+        "Red Hat Enterprise Linux 9": ("Betriebssysteme", "Standard", "Cloudberg Solutions"),
+        "IBM MQ 9.1": ("Integration", "Verboten", "Helvetia Grid Software AG"),
+        "Apache Kafka 3.8": ("Integration", "Standard", "Cloudberg Solutions"),
+        "Java 8": ("Laufzeitumgebungen", "Auslaufend", None),
+        "Python 3.13": ("Laufzeitumgebungen", "Standard", None),
+        "VMware vSphere 7": ("Virtualisierung & Container", "Zulässig", "Rheintal IT Services"),
+        "Kubernetes 1.31": ("Virtualisierung & Container", "Standard", "Cloudberg Solutions"),
+    }
+    for name, (cat, resolution, vendor) in comp_extra.items():
+        comps[name].update({"techCategoryId": tcs[cat]["id"], "resolution": resolution,
+                            "vendorId": vend[vendor]["id"] if vendor else None})
+
+    # ---- Zusatzfelder Applikationen (alle Betriebsarten)
+    app_extra = {
+        "GridControl SCADA": ("On-Premise", 180, ["Störung beheben", "Schaltung durchführen"],
+                              ["Netzführung", "Leitstelle Ost"], "Leitsystem-Plattform"),
+        "GridControl NextGen": ("Private Cloud", 200, ["Störung beheben", "Schaltung durchführen"],
+                                ["Netzführung", "Leitstelle Ost"], "Leitsystem-Plattform"),
+        "SwitchOrder": ("On-Premise", 60, ["Schaltung durchführen"], ["Netzführung"], "Leitsystem-Plattform"),
+        "MaintainIt": ("PaaS", 150, ["Anlage warten"], ["Region Süd", "Externe Dienstleister"], None),
+        "ForecastPro": ("IaaS", 25, ["Netz sicher betreiben"], ["Netze"], "Daten-Plattform"),
+        "OutagePlanner": ("On-Premise", 40, ["Schaltung durchführen"], ["Netze"], None),
+        "BalanceHub": ("PaaS", 30, ["Rechnung stellen", "Partner-Onboarding"], ["Markt & Handel"], None),
+        "Reserve Market Gateway": ("IaaS", 12, ["Partner-Onboarding"], ["Markt & Handel"], None),
+        "Legacy Billing": ("On-Premise", 0, [], [], "Corporate-Plattform"),
+        "Billing Engine": ("SaaS", 45, ["Rechnung stellen"], ["Finanzen & HR", "Markt & Handel"], None),
+        "FinanceSuite": ("On-Premise", 110, ["Rechnung stellen"], ["Finanzen & HR"], "Corporate-Plattform"),
+        "DataLake": ("Private Cloud", 70, ["Netz sicher betreiben"], ["Netze", "Markt & Handel"], "Daten-Plattform"),
+        "HR Portal": ("On-Premise", 820, [], ["Muster AG"], "Corporate-Plattform"),
+        "Workforce Cloud": ("SaaS", 820, [], ["Muster AG"], None),
+    }
+    for name, (hosting, users, proc_names, org_names, platform) in app_extra.items():
+        apps[name].update({
+            "hostingType": hosting, "userCount": users,
+            "processIds": [procs[p]["id"] for p in proc_names],
+            "organizationIds": [orgs[o]["id"] for o in org_names],
+            "platformId": plats[platform]["id"] if platform else None,
+        })
+
+    budgets = {"Leitsystem-Erneuerung": 8500000, "Datenbank-Migration Oracle": 1200000, "HR in die Cloud": 450000,
+               "Billing-Ablösung": 2100000, "Prognose 2.0": 900000}
+    for name, budget in budgets.items():
+        projs[name]["budget"] = budget
+
+    # ---- Datenobjekte (alle Klassifizierungen, mit/ohne Personendaten)
+    dos: dict[str, dict] = {}
+
+    def dobj(name, parent, classification, personal, desc):
+        dos[name] = {"id": uid(), "name": name, "parentId": dos[parent]["id"] if parent else None,
+                     "classification": classification, "personalData": personal, "description": desc}
+
+    dobj("Netztopologie", None, "Vertraulich", "Nein", "Aufbau des Netzes mit Schaltzuständen.")
+    dobj("Messwert", None, "Intern", "Nein", "Echtzeit-Messwerte aus den Unterwerken.")
+    dobj("Lastprognose", "Messwert", "Intern", "Nein", "Berechnete Last je Viertelstunde.")
+    dobj("Schaltauftrag", None, "Vertraulich", "Nein", "Geplante Schalthandlung.")
+    dobj("Kunde / Marktpartner", None, "Vertraulich", "Ja", "Stammdaten der Marktpartner.")
+    dobj("Rechnung", None, "Vertraulich", "Ja", "Rechnungen an Marktpartner.")
+    dobj("Mitarbeitende", None, "Streng vertraulich", "Ja", "Personaldaten.")
+    dobj("Strompreis", None, "Öffentlich", "Nein", "Publizierte Tarife.")
+    data["dataObjects"] = list(dos.values())
+
+    # ---- Schnittstellen (alle Technologien, Häufigkeiten, Kritikalitäten)
+    def iface(name, provider, consumer, do_names, tech, freq, crit, comp_names, desc=""):
+        return {"id": uid(), "name": name, "providerApplicationId": apps[provider]["id"],
+                "consumerApplicationId": apps[consumer]["id"], "dataObjectIds": [dos[d]["id"] for d in do_names],
+                "technology": tech, "frequency": freq, "businessCriticality": crit,
+                "componentIds": [comps[c]["id"] for c in comp_names], "description": desc}
+
+    data["interfaces"] = [
+        iface("SCADA → DataLake Messwerte", "GridControl SCADA", "DataLake", ["Messwert"], "Messaging", "Echtzeit",
+              "High", ["IBM MQ 9.1"], "Messwerte für Auswertungen."),
+        iface("DataLake → ForecastPro", "DataLake", "ForecastPro", ["Messwert", "Lastprognose"], "REST", "Stündlich",
+              "Medium", ["Apache Kafka 3.8"]),
+        iface("ForecastPro → OutagePlanner", "ForecastPro", "OutagePlanner", ["Lastprognose"], "Datei", "Täglich",
+              "Low", []),
+        iface("SwitchOrder → SCADA Schaltaufträge", "SwitchOrder", "GridControl SCADA", ["Schaltauftrag"], "SOAP",
+              "Bei Bedarf", "Critical", [], "Freigegebene Schaltaufträge ins Leitsystem."),
+        iface("BalanceHub → Billing Engine", "BalanceHub", "Billing Engine", ["Kunde / Marktpartner", "Rechnung"],
+              "REST", "Täglich", "High", []),
+        iface("Billing Engine → FinanceSuite", "Billing Engine", "FinanceSuite", ["Rechnung"], "Datenbank",
+              "Wöchentlich", "Medium", ["PostgreSQL 16"]),
+        iface("HR Portal → FinanceSuite Lohn", "HR Portal", "FinanceSuite", ["Mitarbeitende"], "Andere", "Wöchentlich",
+              "Low", [], "Lohndaten, wird mit Workforce Cloud ersetzt."),
+        iface("Reserve Market Gateway → BalanceHub", "Reserve Market Gateway", "BalanceHub", ["Strompreis"],
+              "Messaging", "Echtzeit", "Critical", ["IBM MQ 9.1"]),
+        iface("SCADA → MaintainIt Netztopologie", "GridControl SCADA", "MaintainIt", ["Netztopologie"], "REST",
+              "Täglich", "Medium", []),
+    ]
+
+    # ---- Strategische Ziele (alle Status)
+    def objective(name, desc, kpi, target, status, progress, cap_names, proj_names):
+        return {"id": uid(), "name": name, "description": desc, "kpi": kpi, "targetDate": target, "status": status,
+                "progress": progress, "capabilityIds": [caps[c]["id"] for c in cap_names],
+                "projectIds": [projs[p]["id"] for p in proj_names]}
+
+    data["objectives"] = [
+        objective("Versorgungssicherheit erhöhen", "Weniger und kürzere Störungen.", "SAIDI < 10 Min./Jahr",
+                  "2028-12-31", "Auf Kurs", 45, ["Netzführung", "Störungsmanagement"], ["Leitsystem-Erneuerung"]),
+        objective("Technische Schulden abbauen", "Keine Komponenten ohne Hersteller-Support.",
+                  "0 Komponenten nach End-of-Support", "2027-12-31", "Gefährdet", 30,
+                  ["Netzführung", "Ausschaltplanung"], ["Datenbank-Migration Oracle"]),
+        objective("Datengetrieben planen", "Prognosen und Planung auf gemeinsamer Datenbasis.",
+                  "Prognosefehler < 3 %", "2028-06-30", "Geplant", 0, ["Kurzfristprognose", "Datenplattform"],
+                  ["Prognose 2.0"]),
+        objective("Abrechnung automatisieren", "Rechnungen ohne manuelle Nacharbeit.", "95 % Dunkelverarbeitung",
+                  "2024-12-31", "Erreicht", 100, ["Fakturierung"], ["Billing-Ablösung"]),
+        objective("Cloud-Anteil 50 %", "Hälfte der Applikationen in der Cloud.", "Anteil Cloud-Applikationen",
+                  "2025-12-31", "Verfehlt", 35, ["Personal"], ["HR in die Cloud"]),
+    ]
+
+    # ---- Verantwortliche, Tags, Kommentare (auf allen Fact-Sheet-Typen)
+    people = ["Anna Keller", "Beat Meier", "Claudia Frei", "Daniel Huber", "Eva Brunner"]
+    tag_sets = [["Kernsystem"], ["Cloud"], ["Regulatorisch", "Kernsystem"], [], ["Quick Win"]]
+    n = 0
+    for key in ["objectives", "capabilities", "processes", "organizations", "segments", "applications", "platforms",
+                "interfaces", "dataObjects", "components", "techCategories", "vendors", "projects", "epics",
+                "riskFindings"]:
+        for i, item in enumerate(data[key]):
+            if i % 4 == 3:
+                continue  # einige bewusst ohne Verantwortliche – zeigt die Datenqualität
+            item["responsible"] = people[n % len(people)]
+            item["accountable"] = people[(n + 2) % len(people)]
+            item["tags"] = list(tag_sets[n % len(tag_sets)])
+            n += 1
+    apps["GridControl SCADA"]["comments"] = [
+        {"id": uid(), "author": "admin", "ts": "2026-11-20T09:15:00Z",
+         "text": "Ablösung durch NextGen bestätigt, Go-live Juli 2027."},
+    ]
+    comps["Oracle Database 12c"]["comments"] = [
+        {"id": uid(), "author": "admin", "ts": "2026-12-01T14:00:00Z",
+         "text": "Migration auf PostgreSQL läuft, 2 von 4 Datenbanken erledigt."},
+    ]
