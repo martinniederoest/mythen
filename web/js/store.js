@@ -14,100 +14,6 @@ function uid() {
   return crypto.randomUUID();
 }
 
-function seedData() {
-  const capSysOpsPlanning = { id: uid(), name: 'System Operations Planning', parentId: null, description: 'Planning and coordination of system operations.' };
-  const capShortTermForecast = { id: uid(), name: 'Short Term Forecast', parentId: null, description: 'Short-term operational forecasting.' };
-  const capBizOnboard = { id: uid(), name: 'Grid Outage Management', parentId: capSysOpsPlanning.id, description: 'Managing planned and unplanned grid outages.' };
-  const capFinance = { id: uid(), name: 'Finance', parentId: null, description: 'Financial management.' };
-  const capBilling = { id: uid(), name: 'Billing', parentId: capFinance.id, description: 'Invoicing and billing.' };
-
-  const capabilities = [capSysOpsPlanning, capShortTermForecast, capBizOnboard, capFinance, capBilling];
-
-  const compOracle = { id: uid(), name: 'Oracle DB 11g', category: 'Database', eolDate: '2024-12-31', eosDate: '2025-06-30', riskNotes: 'Vendor support ended.' };
-  const compDotnet = { id: uid(), name: '.NET Framework 4.8', category: 'Framework', eolDate: '2027-01-01', eosDate: '', riskNotes: '' };
-  const compWin2016 = { id: uid(), name: 'Windows Server 2016', category: 'OS', eolDate: '2027-01-11', eosDate: '', riskNotes: '' };
-
-  const components = [compOracle, compDotnet, compWin2016];
-
-  const vendorAcme = { id: uid(), name: 'Acme Software AG', criticality: 'High', qualityRating: 3, contractEnd: '2027-12-31', annualCost: 120000 };
-  const vendorCloudy = { id: uid(), name: 'Cloudy Solutions', criticality: 'Medium', qualityRating: 4, contractEnd: '2026-06-30', annualCost: 45000 };
-
-  const vendors = [vendorAcme, vendorCloudy];
-
-  const segSystemOps = { id: uid(), name: 'System Operations' };
-  const segPlanning = { id: uid(), name: 'Operational Planning & Optimization' };
-  const segMarket = { id: uid(), name: 'Market Operations' };
-  const segData = { id: uid(), name: 'Data & Development' };
-
-  const segments = [segSystemOps, segPlanning, segMarket, segData];
-
-  const appCrm = {
-    id: uid(), name: 'CRM System', description: 'Legacy CRM system.', owner: 'Sales IT',
-    lifecycleStatus: 'PhaseOut', lifecycleDates: { planned: '2022-01-01', activeFrom: '2022-06-01', phaseOutFrom: '2026-01-01', retiredFrom: '2027-06-01' },
-    capabilityIds: [capBizOnboard.id],
-    businessCriticality: 'High', technicalFit: 2, businessFit: 4, annualCost: 180000,
-    successorApplicationId: null, vendorIds: [vendorAcme.id], componentIds: [compOracle.id, compDotnet.id],
-    segmentId: segMarket.id
-  };
-  const appCrmNext = {
-    id: uid(), name: 'CRM Next', description: 'Replacement CRM platform.', owner: 'Sales IT',
-    lifecycleStatus: 'Plan', lifecycleDates: { planned: '2026-01-01', activeFrom: '2026-09-01', phaseOutFrom: '', retiredFrom: '' },
-    capabilityIds: [capBizOnboard.id],
-    businessCriticality: 'High', technicalFit: 5, businessFit: 5, annualCost: 90000,
-    successorApplicationId: null, vendorIds: [vendorCloudy.id], componentIds: [],
-    segmentId: segMarket.id
-  };
-  const appBilling = {
-    id: uid(), name: 'Billing Engine', description: 'Core billing system.', owner: 'Finance IT',
-    lifecycleStatus: 'Active', lifecycleDates: { planned: '2019-01-01', activeFrom: '2019-06-01', phaseOutFrom: '', retiredFrom: '' },
-    capabilityIds: [capBilling.id],
-    businessCriticality: 'Critical', technicalFit: 4, businessFit: 4, annualCost: 65000,
-    successorApplicationId: null, vendorIds: [], componentIds: [compWin2016.id],
-    segmentId: segSystemOps.id
-  };
-
-  appCrm.successorApplicationId = appCrmNext.id;
-
-  const applications = [appCrm, appCrmNext, appBilling];
-
-  const projects = [
-    {
-      id: uid(), name: 'CRM Replacement Program', description: 'Migrate from CRM System to CRM Next.',
-      status: 'Active', startDate: '2026-01-01', endDate: '2027-06-30',
-      capabilityIds: [capBizOnboard.id], applicationIds: [appCrm.id, appCrmNext.id],
-      strategicValue: 'High', riskLevel: 'Medium'
-    }
-  ];
-
-  const zielbilder = [
-    {
-      id: uid(),
-      name: 'Zielbild 2027',
-      targetDate: '2027-12-31',
-      entries: [
-        { id: uid(), capabilityId: capBizOnboard.id, applicationId: appCrmNext.id, note: '' },
-        { id: uid(), capabilityId: capBilling.id, applicationId: appBilling.id, note: 'Stays unchanged' }
-      ]
-    }
-  ];
-
-  const riskFindings = [
-    { id: uid(), title: 'Oracle DB 11g unsupported', severity: 'High', description: 'No vendor patches since EoS.', targetType: 'component', targetId: compOracle.id, status: 'Open' }
-  ];
-
-  const epics = [
-    {
-      id: uid(), name: 'CRM Modernization', description: 'Cross-cutting initiative to modernize customer-facing systems.',
-      startDate: '2026-01-01', endDate: '2027-06-30',
-      capabilityIds: [capBizOnboard.id],
-      applicationIds: [appCrm.id, appCrmNext.id],
-      projectIds: [projects[0].id]
-    }
-  ];
-
-  return { version: DATA_VERSION, capabilities, applications, projects, zielbilder, components, vendors, riskFindings, segments, epics };
-}
-
 const DEFAULT_SEGMENT_NAMES = ['System Operations', 'Operational Planning & Optimization', 'Market Operations', 'Data & Development'];
 
 function migrate(parsed) {
@@ -160,7 +66,7 @@ function onStatus(fn) {
 }
 
 async function init() {
-  const res = await api.get('data');
+  const res = await api.get(api.t('data'));
   serverVersion = res.version;
   state = res.data;
   if (state.version !== DATA_VERSION || !Array.isArray(state.epics) || !Array.isArray(state.segments)) {
@@ -176,7 +82,7 @@ async function flush() {
   try {
     while (dirty) {
       dirty = false;
-      const res = await api.put('data', { version: serverVersion, data: state });
+      const res = await api.put(api.t('data'), { version: serverVersion, data: state });
       serverVersion = res.version;
     }
     emit('saved');
@@ -298,9 +204,11 @@ function importData(jsonString) {
   save();
 }
 
-function resetToSeed() {
-  state = seedData();
-  save();
+// Load the sample data of the "Muster AG" from the server into the current tenant (previous state stays in history).
+async function loadSample() {
+  if (hasUnsavedChanges()) throw new Error('Es werden noch Änderungen gespeichert, bitte kurz warten.');
+  await api.post(api.t('sample'));
+  await init();
 }
 
 export const store = {
@@ -320,7 +228,7 @@ export const store = {
   removeZielbildEntry,
   exportData,
   importData,
-  resetToSeed,
+  loadSample,
   replaceAll,
   init,
   onStatus,

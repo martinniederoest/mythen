@@ -4,6 +4,7 @@ import { notify } from './notify.js';
 import { renderLogin, renderPasswordForm } from './views/account.js';
 import { createExcelView } from './views/excel.js';
 import { createUsersView, createHistoryView } from './views/users.js';
+import { createTenantsView, createAccountsView, renderSystemAudit } from './views/system.js';
 import { router } from './router.js';
 import { render as renderCapabilityMap } from './views/capabilityMap.js';
 import { render as renderApplications } from './views/applications.js';
@@ -24,7 +25,7 @@ import { render as renderSegments } from './views/segments.js';
 import { render as renderManagementOverview } from './views/managementOverview.js';
 import { render as renderEpics } from './views/epics.js';
 
-function registerRoutes(user) {
+function registerRoutes(user, tenant) {
   router.register('/management-roadmap', renderManagementOverview, 'Management-Roadmap', 'Management');
 
   router.register('/', renderCapabilityMap, 'Capability Map', 'Kern');
@@ -50,11 +51,16 @@ function registerRoutes(user) {
 
   router.register('/vendors', renderVendors, 'Vendor Management', 'Vendoren');
 
-  router.register('/excel', createExcelView(user), 'Excel Import/Export', 'Daten');
+  if (tenant) router.register('/excel', createExcelView(tenant.role), 'Excel Import/Export', 'Daten');
   router.register('/password', (c) => renderPasswordForm(c, { onDone: () => notify('Passwort geändert.', 'success') }), 'Passwort ändern', 'Konto');
-  if (user.role === 'admin') {
-    router.register('/users', createUsersView(user), 'Benutzer', 'Administration');
+  if (tenant && tenant.role === 'admin') {
+    router.register('/users', createUsersView(user, tenant.name), 'Benutzer', 'Administration');
     router.register('/history', createHistoryView(store), 'Verlauf & Protokoll', 'Administration');
+  }
+  if (user.isSuperadmin) {
+    router.register('/tenants', createTenantsView(() => {}), 'Mandanten', 'System');
+    router.register('/accounts', createAccountsView(user), 'Alle Konten', 'System');
+    router.register('/system-audit', renderSystemAudit, 'Systemprotokoll', 'System');
   }
 }
 
@@ -86,21 +92,97 @@ async function boot() {
     return;
   }
 
-  await store.init();
+  const tenant = pickTenant(user.tenants);
+  if (!tenant && !user.isSuperadmin) {
+    showAuth((c) => { c.innerHTML = ''; c.appendChild(noTenantPage()); });
+    return;
+  }
+  if (tenant) {
+    api.setTenant(tenant.id);
+    await store.init();
+  }
   authHost.hidden = true;
   layout.hidden = false;
-  document.body.classList.toggle('readonly', user.role === 'viewer');
-  setupSidebar(user);
-  registerRoutes(user);
+  document.body.classList.toggle('readonly', Boolean(tenant) && tenant.role === 'viewer');
+  setupTenantBox(user, tenant);
+  setupSidebar(user, tenant);
+  if (tenant) {
+    registerRoutes(user, tenant);
+  } else {
+    // System admin without any tenant yet: only the system pages.
+    router.register('/', createTenantsView(() => location.reload()), 'Mandanten', 'System');
+    router.register('/accounts', createAccountsView(user), 'Alle Konten', 'System');
+    router.register('/system-audit', renderSystemAudit, 'Systemprotokoll', 'System');
+    router.register('/password', (c) => renderPasswordForm(c, { onDone: () => notify('Passwort geändert.', 'success') }), 'Passwort ändern', 'Konto');
+  }
   router.start(document.getElementById('app'), document.getElementById('nav'));
 }
 
-function setupSidebar(user) {
+const TENANT_KEY = 'mythen-tenant';
+
+function pickTenant(tenants) {
+  if (!tenants.length) return null;
+  const saved = Number(localStorage.getItem(TENANT_KEY));
+  return tenants.find((t) => t.id === saved) || tenants[0];
+}
+
+function noTenantPage() {
+  const box = document.createElement('div');
+  box.className = 'auth-page';
+  const inner = document.createElement('div');
+  inner.className = 'entity-form auth-form';
+  inner.innerHTML = '<h2>Kein Mandant</h2><p class="hint">Dein Konto ist noch keinem Mandanten zugeordnet. Bitte wende dich an einen Administrator.</p>';
+  const logout = document.createElement('button');
+  logout.className = 'btn keep';
+  logout.textContent = 'Abmelden';
+  logout.addEventListener('click', async () => { await api.post('logout').catch(() => {}); location.reload(); });
+  inner.appendChild(logout);
+  box.appendChild(inner);
+  return box;
+}
+
+function setupTenantBox(user, tenant) {
+  const box = document.getElementById('tenantBox');
+  box.innerHTML = '';
+  if (!tenant) return;
+  if (user.tenants.length === 1) {
+    const name = document.createElement('div');
+    name.className = 'tenant-name';
+    name.textContent = tenant.name;
+    box.appendChild(name);
+    return;
+  }
+  const label = document.createElement('label');
+  label.className = 'tenant-label';
+  label.textContent = 'Mandant';
+  label.htmlFor = 'tenantSelect';
+  const select = document.createElement('select');
+  select.id = 'tenantSelect';
+  user.tenants.forEach((t) => {
+    const opt = document.createElement('option');
+    opt.value = String(t.id);
+    opt.textContent = t.name;
+    select.appendChild(opt);
+  });
+  select.value = String(tenant.id);
+  select.addEventListener('change', () => {
+    if (store.hasUnsavedChanges() && !confirm('Es werden noch Änderungen gespeichert. Trotzdem wechseln?')) {
+      select.value = String(tenant.id);
+      return;
+    }
+    localStorage.setItem(TENANT_KEY, select.value);
+    location.hash = '#/';
+    location.reload();
+  });
+  box.append(label, select);
+}
+
+function setupSidebar(user, tenant) {
   const box = document.getElementById('userBox');
   box.innerHTML = '';
   const name = document.createElement('div');
   name.className = 'user-name';
-  name.textContent = `${user.username} · ${ROLE_LABELS[user.role]}`;
+  name.textContent = `${user.username} · ${user.isSuperadmin ? 'Systemadmin' : ROLE_LABELS[tenant.role]}`;
   const logout = document.createElement('button');
   logout.className = 'btn small keep';
   logout.textContent = 'Abmelden';
@@ -138,7 +220,7 @@ function setupSidebar(user) {
     if (store.hasUnsavedChanges()) e.preventDefault();
   });
 
-  if (user.role === 'viewer') return;
+  if (!tenant || tenant.role === 'viewer') return;
   document.getElementById('editTools').hidden = false;
 
   document.getElementById('exportBtn').addEventListener('click', () => {
@@ -167,10 +249,15 @@ function setupSidebar(user) {
     }
   });
 
-  document.getElementById('resetBtn').addEventListener('click', () => {
-    if (!confirm('Alle Daten werden durch die Demo-Daten ersetzt. Der bisherige Stand bleibt im Verlauf. Fortfahren?')) return;
-    store.resetToSeed();
-    window.dispatchEvent(new Event('hashchange'));
+  document.getElementById('resetBtn').addEventListener('click', async () => {
+    if (!confirm(`Alle Daten von "${tenant.name}" werden durch die Musterdaten ersetzt. Der bisherige Stand bleibt im Verlauf. Fortfahren?`)) return;
+    try {
+      await store.loadSample();
+      window.dispatchEvent(new Event('hashchange'));
+      notify('Musterdaten geladen.', 'success');
+    } catch (err) {
+      notify(err.message, 'error');
+    }
   });
 }
 

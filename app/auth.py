@@ -133,15 +133,58 @@ def current_user(request: Request):
     return user
 
 
-def require(role: str):
-    """Dependency: logged in, password already changed, and at least the given role."""
+def _ready(user):
+    if user["must_change_password"]:
+        raise HTTPException(status_code=403, detail="Bitte zuerst das Passwort ändern.")
+    return user
 
-    def dependency(user=Depends(current_user)):
-        if user["must_change_password"]:
-            raise HTTPException(status_code=403, detail="Bitte zuerst das Passwort ändern.")
-        if ROLE_RANK[user["role"]] < ROLE_RANK[role]:
+
+def require_superadmin(user=Depends(current_user)):
+    _ready(user)
+    if not user["is_superadmin"]:
+        raise HTTPException(status_code=403, detail="Nur für Systemadmins.")
+    return user
+
+
+class TenantAccess:
+    """The logged-in user acting in one tenant, with the role they have there."""
+
+    def __init__(self, user, tenant, role: str):
+        self.user = user
+        self.tenant = tenant
+        self.role = role
+
+    @property
+    def tenant_id(self) -> int:
+        return self.tenant["id"]
+
+    @property
+    def username(self) -> str:
+        return self.user["username"]
+
+
+def tenant_role(conn, user, tenant_id: int) -> str | None:
+    if user["is_superadmin"]:
+        return "admin"
+    row = conn.execute("SELECT role FROM memberships WHERE user_id = ? AND tenant_id = ?",
+                       (user["id"], tenant_id)).fetchone()
+    return row["role"] if row else None
+
+
+def require(role: str):
+    """Dependency for /api/t/{tenant_id}/...: logged in, password changed, member of the tenant with at least
+    the given role. Unknown tenants and tenants without membership both answer 404 (no probing of tenant ids)."""
+
+    def dependency(tenant_id: int, user=Depends(current_user)) -> TenantAccess:
+        _ready(user)
+        with db.tx() as conn:
+            tenant = conn.execute("SELECT * FROM tenants WHERE id = ?", (tenant_id,)).fetchone()
+            actual = tenant_role(conn, user, tenant_id) if tenant else None
+        if tenant is None or actual is None:
+            raise HTTPException(status_code=404, detail="Mandant nicht gefunden.")
+        if ROLE_RANK[actual] < ROLE_RANK[role]:
             raise HTTPException(status_code=403, detail="Dafür fehlt die Berechtigung.")
-        return user
+        return TenantAccess(user, tenant, actual)
 
     return dependency
 
@@ -150,7 +193,7 @@ def public_user(row) -> dict:
     return {
         "id": row["id"],
         "username": row["username"],
-        "role": row["role"],
+        "isSuperadmin": bool(row["is_superadmin"]),
         "mustChangePassword": bool(row["must_change_password"]),
         "active": bool(row["active"]),
         "createdAt": row["created_at"],

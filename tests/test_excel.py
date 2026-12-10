@@ -7,9 +7,9 @@ from app import excel
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
-def upload(client, content, apply=False):
+def upload(client, content, apply=False, tenant=1):
     files = {"file": ("daten.xlsx", content, XLSX)}
-    return client.post(f"/api/excel/import{'?apply=true' if apply else ''}", files=files)
+    return client.post(f"/api/t/{tenant}/excel/import{'?apply=true' if apply else ''}", files=files)
 
 
 def demo_dataset():
@@ -64,7 +64,7 @@ def test_roundtrip_keeps_everything():
 
 
 def test_template_has_all_sheets(clients):
-    r = clients["viewer"].get("/api/excel/template")
+    r = clients["viewer"].get(f"/api/t/{clients['A']}/excel/template")
     assert r.status_code == 200 and r.headers["content-type"] == XLSX
     wb = load_workbook(io.BytesIO(r.content))
     for sheet in excel.SHEETS:
@@ -81,14 +81,14 @@ def test_template_import_is_empty_but_valid():
 def test_check_then_apply(clients):
     ed = clients["editor"]
     content = excel.build_workbook(demo_dataset())
-    check = upload(ed, content).json()
+    check = upload(ed, content, tenant=clients["A"]).json()
     assert check["ok"] and not check["applied"] and check["counts"]["applications"] == 2
-    assert ed.get("/api/data").json()["version"] == 1
-    applied = upload(ed, content, apply=True).json()
+    assert ed.get(f"/api/t/{clients['A']}/data").json()["version"] == 1
+    applied = upload(ed, content, apply=True, tenant=clients["A"]).json()
     assert applied["applied"] and applied["version"] == 2
-    data = ed.get("/api/data").json()["data"]
+    data = ed.get(f"/api/t/{clients['A']}/data").json()["data"]
     assert {a["name"] for a in data["applications"]} == {"CRM", "CRM Next"}
-    assert any(a["action"] == "excel_import" for a in clients["admin"].get("/api/audit").json())
+    assert any(a["action"] == "excel_import" for a in clients["admin"].get(f"/api/t/{clients['A']}/audit").json())
 
 
 def _sheet_with(rows_by_sheet):
@@ -113,13 +113,13 @@ def test_errors_are_reported_and_nothing_applied(clients):
         "Risiken": [{"Titel": "R", "Betrifft Typ": "application", "Betrifft": "Unbekannt"}],
         "Zielbilder": [{"Zielbild": "Z", "Capability": "Fehlt"}],
     })
-    res = upload(clients["editor"], content, apply=True).json()
+    res = upload(clients["editor"], content, apply=True, tenant=clients["A"]).json()
     assert not res["ok"] and not res["applied"]
     text = "\n".join(res["errors"])
     for needle in ("mehrfach", "Gibts nicht", "Lebendig", "zwischen 1 und 5", "keine Zahl", "kein Datum",
                    "'Fehlt' nicht gefunden", "'Name' ist leer", "Betrifft 'Unbekannt'", "Zielbilder, Zeile 2"):
         assert needle in text, needle
-    assert clients["editor"].get("/api/data").json()["version"] == 1
+    assert clients["editor"].get(f"/api/t/{clients['A']}/data").json()["version"] == 1
 
 
 def test_lenient_formats():
@@ -149,12 +149,12 @@ def test_missing_sheet_warns_and_bad_file(clients):
     wb.active.append(["Nur App"])
     buf = io.BytesIO()
     wb.save(buf)
-    res = upload(clients["editor"], buf.getvalue()).json()
+    res = upload(clients["editor"], buf.getvalue(), tenant=clients["A"]).json()
     assert res["ok"] and any("Capabilities" in w for w in res["warnings"])
-    bad = upload(clients["editor"], b"kein excel").json()
+    bad = upload(clients["editor"], b"kein excel", tenant=clients["A"]).json()
     assert not bad["ok"] and "keine gültige Excel" in bad["errors"][0]
 
 
 def test_upload_size_limit(clients, monkeypatch):
     monkeypatch.setattr(clients["main"], "MAX_UPLOAD_BYTES", 10)
-    assert upload(clients["editor"], b"x" * 100).status_code == 413
+    assert upload(clients["editor"], b"x" * 100, tenant=clients["A"]).status_code == 413

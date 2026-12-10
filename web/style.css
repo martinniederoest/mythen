@@ -709,3 +709,55 @@ body.readonly main .form-host {
   cursor: pointer;
   color: var(--muted);
 }
+
+.tenant-box {
+  margin: -0.6rem 0 1rem;
+}
+
+.tenant-name {
+  font-size: 0.85rem;
+  color: var(--accent-dark);
+  font-weight: 600;
+}
+
+.tenant-label {
+  display: block;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-bottom: 0.2rem;
+}
+
+.tenant-box select {
+  width: 100%;
+}
+
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.875rem;
+}
+
+/* Roadmaps: die Beschriftung links bleibt beim horizontalen Scrollen stehen. */
+.roadmap-label,
+.roadmap-section-label {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--panel);
+}
+
+.roadmap-row {
+  min-width: max-content;
+}
+
+.roadmap-section-label {
+  width: max-content;
+  min-width: 240px;
+}
+
+.roadmap-track-empty {
+  flex-grow: 1;
+}

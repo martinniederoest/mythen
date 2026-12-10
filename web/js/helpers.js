@@ -154,6 +154,8 @@ export function buildTimelineChart(items) {
       const label = el('div', { class: 'roadmap-section-label', text: item.label });
       if (item.color) label.style.borderLeftColor = item.color;
       row.appendChild(label);
+      // empty track: the section row gets the full scroll width, so its sticky label stays visible
+      row.appendChild(el('div', { class: 'roadmap-track roadmap-track-empty' }));
       container.appendChild(row);
       return;
     }

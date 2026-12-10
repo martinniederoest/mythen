@@ -8,15 +8,15 @@ const LABELS = {
   components: 'Komponenten', vendors: 'Vendoren', riskFindings: 'Risiken', segments: 'Segmente', epics: 'Epics'
 };
 
-export function createExcelView(user) {
-  const canEdit = user.role !== 'viewer';
+export function createExcelView(role) {
+  const canEdit = role !== 'viewer';
   return function render(container) {
     const wrapper = el('div', { class: 'view' });
     wrapper.appendChild(el('h2', { text: 'Excel' }));
     wrapper.appendChild(el('p', { class: 'hint', text: 'Daten als Excel herunterladen oder eine ausgefüllte Excel-Datei hochladen. Die Vorlage enthält auf dem ersten Blatt eine Anleitung.' }));
     wrapper.appendChild(el('div', { class: 'form-actions' }, [
-      el('button', { class: 'btn keep', text: 'Leere Vorlage herunterladen', onclick: () => api.download('excel/template') }),
-      el('button', { class: 'btn keep', text: 'Aktuelle Daten als Excel', onclick: () => api.download('excel/export') })
+      el('button', { class: 'btn keep', text: 'Leere Vorlage herunterladen', onclick: () => api.download(api.t('excel/template')) }),
+      el('button', { class: 'btn keep', text: 'Aktuelle Daten als Excel', onclick: () => api.download(api.t('excel/export')) })
     ]));
 
     if (canEdit) {
@@ -32,7 +32,7 @@ export function createExcelView(user) {
         checkBtn.disabled = true;
         result.innerHTML = '';
         try {
-          const res = await api.upload('excel/import', file);
+          const res = await api.upload(api.t('excel/import'), file);
           checkedFile = res.ok ? file : null;
           showResult(res);
         } catch (err) {
@@ -72,7 +72,7 @@ export function createExcelView(user) {
         if (!checkedFile) return;
         if (!confirm('Alle Daten der App werden durch den Inhalt der Excel-Datei ersetzt. Der bisherige Stand bleibt im Verlauf. Fortfahren?')) return;
         try {
-          const res = await api.upload('excel/import?apply=true', checkedFile);
+          const res = await api.upload(api.t('excel/import?apply=true'), checkedFile);
           if (!res.applied) { showResult(res); return; }
           await store.init();
           notify('Excel-Daten übernommen.', 'success');
