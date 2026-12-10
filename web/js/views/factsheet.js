@@ -2,7 +2,8 @@
 import { store } from '../store.js';
 import { el, badge, formatDate, formatCurrency, multiSelectCheckboxes, getCheckedValues } from '../helpers.js';
 import {
-  FACT_SHEETS, COMMON_FIELDS, sheetFor, nameOf, getValue, setValue, completeness, incomingRelations, isFilled
+  FACT_SHEETS, COMMON_FIELDS, sheetFor, nameOf, getValue, setValue, completeness, incomingRelations, isFilled,
+  depthOf, subtreeHeight, isDescendant
 } from '../schema.js';
 
 export function itemLink(collection, item) {
@@ -67,7 +68,11 @@ function fieldInput(field, value, ownId) {
     select.appendChild(el('option', { value: '', text: '–' }));
     if (field.kind === 'ref') {
       const sheet = sheetFor(field.target);
-      sortedByName(store.list(field.target), sheet).filter((i) => i.id !== ownId)
+      const all = store.list(field.target);
+      // Hierarchie mit Höchsttiefe (Prozesse: 3 Ebenen): nur Eltern, unter denen das Objekt samt Kindern Platz hat
+      const fits = (i) => !field.maxDepth || (!isDescendant(all, i.id, ownId)
+        && depthOf(all, i.id) + 1 + (ownId ? subtreeHeight(all, ownId) : 0) <= field.maxDepth);
+      sortedByName(all, sheet).filter((i) => i.id !== ownId && fits(i))
         .forEach((i) => select.appendChild(el('option', { value: i.id, text: nameOf(i, sheet) })));
     } else {
       field.options.forEach((o) => select.appendChild(el('option', { value: o, text: o })));

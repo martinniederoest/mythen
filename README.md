@@ -34,6 +34,9 @@ localStorage). Neu:
   Bedeutung je Capability; Version und Lizenzmodell je Komponente; Ansprechperson und Website je Vendor; Link je
   Applikation; Projektleitung und Fortschritt je Projekt; Status je Epic; Eintrittswahrscheinlichkeit, Massnahmen und
   Fälligkeit je Risiko; Beschreibung je Segment und Zielbild. Namen in den Listen öffnen den Steckbrief.
+- **Geschäftsprozesse in 3 Ebenen:** Prozesslandkarte (Ebene 1 → 2 → 3 mit Capabilities), Prozess-Capability-Matrix
+  zum Zuordnen (eine Capability in beliebig vielen Prozessen), eigene Excel-Datei nur für Prozesse (Vorlage, Export,
+  Import ersetzt nur die Prozesse; Capabilities über ihren Namen). Mehr als 3 Ebenen werden abgelehnt.
 - **Tests:** [docs/testfaelle.md](docs/testfaelle.md) (Server- und Browser-Tests), Pen-Test:
   [docs/pentest-2026-12-10.md](docs/pentest-2026-12-10.md).
 

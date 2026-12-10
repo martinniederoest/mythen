@@ -41,7 +41,7 @@ async function waitForServer() {
 
 const PAGES = ['/', 'dashboard', 'management-roadmap', 'inventory', 'applications', 'capabilities', 'domains', 'segments',
   'projects', 'epics', 'roadmap', 'zielbild', 'objectives', 'strategy', 'processes', 'organizations', 'usage-matrix',
-  'time-matrix', 'criticality', 'redundancy', 'portfolio', 'platforms', 'interfaces', 'interface-map', 'data-objects',
+  'process-map', 'process-matrix', 'time-matrix', 'criticality', 'redundancy', 'portfolio', 'platforms', 'interfaces', 'interface-map', 'data-objects',
   'obsolescence', 'risks', 'dependencies', 'tech-categories', 'alignment', 'costs', 'vendors', 'excel', 'data-quality',
   'password', 'users', 'history', 'tenants', 'accounts', 'system-audit'];
 
@@ -183,6 +183,47 @@ try {
     await page.locator('#app button:has-text("Wiederherstellen")').first().click();
     await page.waitForTimeout(800);
     expect(!jsErrors.length, 'JS-Fehler: ' + jsErrors.join(' | '));
+  });
+
+  await step('E2E-16 Prozesslandkarte mit 3 Ebenen und Capabilities', async () => {
+    await go('process-map');
+    for (const t of ['Ebene 1', 'Ebene 2', 'Ebene 3', 'Netz sicher betreiben', 'Störung erkennen', 'Zahlung überwachen']) {
+      await page.waitForSelector(`#app :text("${t}")`);
+    }
+    expect(await page.locator('#app .pm-l3 .tag').count() > 5, 'keine Capabilities bei Ebene 3');
+  });
+
+  await step('E2E-17 Capability einem weiteren Prozess zuordnen (Matrix)', async () => {
+    await go('process-matrix');
+    const box = page.locator('#app tr:has(a:text-is("Partner-Onboarding")) input[type=checkbox]').first();
+    const before = await box.isChecked();
+    await box.click();
+    await saved();
+    await page.reload();
+    await page.waitForSelector('#app .pm-matrix');
+    const after = await page.locator('#app tr:has(a:text-is("Partner-Onboarding")) input[type=checkbox]').first().isChecked();
+    expect(after === !before, 'Zuordnung nicht gespeichert');
+  });
+
+  await step('E2E-18 Ebene 3 kann keine Kinder haben', async () => {
+    await go('processes');
+    await page.click('#app button:has-text("+ Prozess / Wertstrom")');
+    const options = await page.locator('#f-parentId option').allInnerTexts();
+    expect(options.includes('Störung beheben') && !options.includes('Störung erkennen'), 'Ebene-3-Prozess als Eltern wählbar');
+    await page.click('#app form button:has-text("Abbrechen")');
+  });
+
+  await step('E2E-19 Prozesse separat als Excel exportieren und wieder einlesen', async () => {
+    await go('process-map');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#app button:has-text("Prozesse als Excel")')]);
+    const file = join(dir, 'prozesse.xlsx');
+    await dl.saveAs(file);
+    await page.setInputFiles('#app .process-excel input[type=file]', file);
+    await page.click('#app .process-excel button:has-text("Prüfen")');
+    await page.waitForSelector('#app .process-excel :text("Die Datei ist fehlerfrei.")');
+    await page.click('#app button:has-text("Prozesse übernehmen")');
+    await page.waitForSelector('text=Excel-Daten übernommen.');
+    await page.waitForSelector('#app :text("Zahlung überwachen")');
   });
 
   let viewerPw;

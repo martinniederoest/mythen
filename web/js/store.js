@@ -264,7 +264,12 @@ async function loadSample() {
   await init();
 }
 
+function getServerVersion() {
+  return serverVersion;
+}
+
 export const store = {
+  serverVersion: getServerVersion,
   LIFECYCLE_STATUSES,
   PROJECT_STATUSES,
   CRITICALITY_LEVELS,

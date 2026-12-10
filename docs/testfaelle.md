@@ -3,7 +3,7 @@
 Stand 10.12.2026. Alle Tests laufen im CI bei jedem Push und Pull Request; das Image für agadi.ch wird nur gebaut,
 wenn beide Teile grün sind.
 
-- **Server-Tests** (pytest): `python -m pytest -q` – 71 Tests. Die Suite schlägt fehl, wenn ein API-Endpunkt in
+- **Server-Tests** (pytest): `python -m pytest -q` – 78 Tests. Die Suite schlägt fehl, wenn ein API-Endpunkt in
   keinem Test aufgerufen wird (`tests/conftest.py`, Endpunkt-Abdeckung).
 - **Browser-Tests** (Playwright): `node e2e/run.mjs` – startet einen eigenen Server mit Wegwerf-Datenbank.
   Lokal: `PYTHON=.venv/bin/python node e2e/run.mjs` (Playwright muss installiert sein).
@@ -60,6 +60,10 @@ wenn beide Teile grün sind.
 | test_capability_cycle_detected, test_hierarchy_cycle_in_new_sheets | Kreise in Hierarchien |
 | test_interface_needs_both_applications_and_no_self_loop, test_segment_domain_column, test_tags_and_responsible_columns | Neue Spalten |
 | test_missing_sheet_warns_and_bad_file, test_upload_size_limit | Fehlende Blätter, falsche Datei, Grösse |
+| test_process_levels_limited_to_three, test_sample_processes_have_three_levels_and_shared_capabilities | Geschäftsprozesse höchstens 3 Ebenen; Capabilities in mehreren Prozessen |
+| test_process_file_has_only_process_sheet, test_process_export_in_tree_order_with_level | Eigene Prozess-Datei: nur Blatt «Prozesse», Baum-Reihenfolge, Spalte Ebene |
+| test_process_import_replaces_only_processes | Prozess-Import ersetzt nur Prozesse, ordnet Capabilities über Namen zu, behält Kommentare, entfernt verwaiste Verweise |
+| test_process_import_errors_and_rights, test_process_import_conflict_when_data_changed | Fehler (unbekannte Capability, 4. Ebene), Rechte, Konflikt bei gleichzeitiger Änderung |
 | test_excel_export_neutralises_formulas | Formel-Injektion (Pen-Test-Befund P-01) |
 | test_excel_xxe_and_entity_expansion_blocked, test_excel_garbage_and_zip_bomb | XXE, Billion Laughs, Zip-Bombe, Datenmüll |
 
@@ -77,7 +81,7 @@ wenn beide Teile grün sind.
 | ID | Ablauf |
 |---|---|
 | E2E-01 | Anmeldung mit Fehlversuch, Einmalpasswort, Passwortwechsel |
-| E2E-02 | Alle 40 Seiten laden ohne JavaScript-Fehler |
+| E2E-02 | Alle 42 Seiten laden ohne JavaScript-Fehler |
 | E2E-03 | Dashboard mit Kennzahlen und Domains |
 | E2E-04 | Anlegen, Bearbeiten, Löschen in allen generischen Bereichen (Domains, Ziele, Prozesse, Organisationen, Plattformen, Datenobjekte, Technologie-Kategorien) |
 | E2E-05 | Pflichtfelder bei Schnittstellen |
@@ -91,3 +95,7 @@ wenn beide Teile grün sind.
 | E2E-13 | Leser: Nur-Lese-Ansicht, Speichern wird vom Server abgelehnt |
 | E2E-14 | Mandant anlegen und wechseln |
 | E2E-15 | Abmelden |
+| E2E-16 | Prozesslandkarte mit 3 Ebenen und Capabilities |
+| E2E-17 | Capability in der Prozess-Capability-Matrix zuordnen, bleibt nach Neuladen |
+| E2E-18 | Prozess auf Ebene 3 kann keine Unterprozesse haben |
+| E2E-19 | Prozesse separat als Excel exportieren, prüfen und übernehmen |

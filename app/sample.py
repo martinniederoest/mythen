@@ -268,8 +268,27 @@ def _add_leanix_extensions(data, caps, apps, comps, vend, projs) -> None:
          ["Störungsmanagement", "Netzführung"])
     proc("Schaltung durchführen", "Prozess", "Netz sicher betreiben", "Schaltauftrag planen, freigeben, ausführen.",
          ["Schaltauftragsmanagement", "Ausschaltplanung"])
-    proc("Anlage warten", "Prozess", None, "Inspektion und Wartung der Anlagen.", ["Instandhaltung"])
-    proc("Rechnung stellen", "Prozess", None, "Netznutzung abrechnen.", ["Fakturierung", "Bilanzgruppenmanagement"])
+    # Ebene 3 (Prozessschritte); Capabilities kommen bewusst in mehreren Prozessen vor
+    proc("Störung erkennen", "Prozess", "Störung beheben", "Alarm im Leitsystem bewerten.",
+         ["Störungsmanagement", "Netzführung"])
+    proc("Störung eingrenzen", "Prozess", "Störung beheben", "Fehlerort bestimmen.", ["Störungsmanagement"])
+    proc("Versorgung wiederherstellen", "Prozess", "Störung beheben", "Umschalten und Wiederzuschalten.",
+         ["Netzführung", "Schaltauftragsmanagement"])
+    proc("Schaltauftrag planen", "Prozess", "Schaltung durchführen", "Schaltprogramm erstellen.",
+         ["Schaltauftragsmanagement", "Ausschaltplanung"])
+    proc("Schaltung freigeben", "Prozess", "Schaltung durchführen", "Vier-Augen-Freigabe.", ["Schaltauftragsmanagement"])
+    proc("Anlagen bewirtschaften", "Wertstrom", None, "Anlagen über den ganzen Lebenszyklus betreuen.",
+         ["Instandhaltung", "Controlling"])
+    proc("Anlage warten", "Prozess", "Anlagen bewirtschaften", "Inspektion und Wartung der Anlagen.", ["Instandhaltung"])
+    proc("Inspektion planen", "Prozess", "Anlage warten", "Inspektionen terminieren.", ["Instandhaltung", "Ausschaltplanung"])
+    proc("Wartung ausführen", "Prozess", "Anlage warten", "Arbeiten vor Ort durchführen.", ["Instandhaltung"])
+    proc("Abrechnen", "Wertstrom", None, "Von Messdaten bis zum Zahlungseingang.", ["Finanzen", "Energiemarkt"])
+    proc("Rechnung stellen", "Prozess", "Abrechnen", "Netznutzung abrechnen.", ["Fakturierung", "Bilanzgruppenmanagement"])
+    proc("Messdaten übernehmen", "Prozess", "Rechnung stellen", "Zählerdaten prüfen und übernehmen.",
+         ["Bilanzgruppenmanagement", "Datenplattform"])
+    proc("Rechnung erstellen", "Prozess", "Rechnung stellen", "Rechnung erzeugen und versenden.", ["Fakturierung"])
+    proc("Zahlung überwachen", "Prozess", "Rechnung stellen", "Zahlungseingang und Mahnwesen.",
+         ["Fakturierung", "Controlling"])
     proc("Partner-Onboarding", "Customer Journey", None, "Neuer Marktpartner bis zur ersten Abrechnung.",
          ["Bilanzgruppenmanagement", "Regelenergie"])
     data["processes"] = list(procs.values())

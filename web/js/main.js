@@ -24,6 +24,7 @@ import { render as renderVendors } from './views/vendors.js';
 import { render as renderSegments } from './views/segments.js';
 import { render as renderManagementOverview } from './views/managementOverview.js';
 import { render as renderEpics } from './views/epics.js';
+import { createProcessMapView, createProcessMatrixView } from './views/processes.js';
 import { FACT_SHEETS } from './schema.js';
 import { createFactSheetView, renderInventory, renderItem } from './views/factsheet.js';
 import {
@@ -53,6 +54,8 @@ function registerRoutes(user, tenant) {
   router.register('/objectives', sheetView('objectives'), 'Strategische Ziele', 'Strategie & Geschäft');
   router.register('/strategy', renderStrategy, 'Strategie-Übersicht', 'Strategie & Geschäft');
   router.register('/processes', sheetView('processes'), 'Prozesse & Wertströme', 'Strategie & Geschäft');
+  router.register('/process-map', createProcessMapView(tenant.role), 'Prozesslandkarte', 'Strategie & Geschäft');
+  router.register('/process-matrix', createProcessMatrixView(tenant.role), 'Prozess-Capability-Matrix', 'Strategie & Geschäft');
   router.register('/organizations', sheetView('organizations'), 'Organisationen', 'Strategie & Geschäft');
   router.register('/usage-matrix', renderUsageMatrix, 'Nutzungs-Matrix', 'Strategie & Geschäft');
 

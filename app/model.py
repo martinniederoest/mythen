@@ -50,6 +50,8 @@ SEGMENT_DOMAIN = {
     "Data & Development": "IT", "Corporate Services": "Corporate",
 }
 
+MAX_PROCESS_LEVELS = 3  # Geschäftsprozesse: Ebene 1 bis 3
+
 MAX_DATASET_BYTES = 20 * 1024 * 1024
 
 
