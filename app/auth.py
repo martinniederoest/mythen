@@ -24,9 +24,13 @@ MIN_PASSWORD_LENGTH = 10
 SESSION_DAYS = int(os.environ.get("MYTHEN_SESSION_DAYS", "14"))
 COOKIE_NAME = "mythen_session"
 
-# Login throttling: at most MAX_FAILS failed attempts per username within WINDOW_S.
+# Login throttling: at most MAX_FAILS failed attempts per username and MAX_IP_FAILS per client address within
+# WINDOW_S (the address limit stops trying one password against many usernames). The table is bounded so random
+# usernames cannot fill the memory.
 MAX_FAILS = 5
+MAX_IP_FAILS = 20
 WINDOW_S = 15 * 60
+MAX_TRACKED = 10000
 _fails: dict[str, list[float]] = defaultdict(list)
 
 _hasher = PasswordHasher()
@@ -62,15 +66,33 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def is_throttled(username: str) -> bool:
+def _recent(key: str) -> int:
     now = time.time()
-    key = username.lower()
+    if key not in _fails:
+        return 0
     _fails[key] = [t for t in _fails[key] if now - t < WINDOW_S]
-    return len(_fails[key]) >= MAX_FAILS
+    if not _fails[key]:
+        del _fails[key]
+        return 0
+    return len(_fails[key])
 
 
-def record_fail(username: str) -> None:
+def is_throttled(username: str, ip: str | None = None) -> bool:
+    if _recent(username.lower()) >= MAX_FAILS:
+        return True
+    return bool(ip) and _recent("ip:" + ip) >= MAX_IP_FAILS
+
+
+def record_fail(username: str, ip: str | None = None) -> None:
+    if len(_fails) >= MAX_TRACKED:
+        now = time.time()
+        for key in [k for k, v in _fails.items() if not v or now - v[-1] >= WINDOW_S]:
+            del _fails[key]
+        if len(_fails) >= MAX_TRACKED:
+            _fails.pop(next(iter(_fails)))
     _fails[username.lower()].append(time.time())
+    if ip:
+        _fails["ip:" + ip].append(time.time())
 
 
 def clear_fails(username: str) -> None:

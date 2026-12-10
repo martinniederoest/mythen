@@ -12,4 +12,4 @@ export MYTHEN_COOKIE_SECURE="${MYTHEN_COOKIE_SECURE:-false}"
 if [ "${1:-}" = "create-admin" ] || [ "${1:-}" = "reset-password" ] || [ "${1:-}" = "list-users" ]; then
   exec .venv/bin/python -m app.cli "$@"
 fi
-exec .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port "${MYTHEN_PORT:-8642}"
+exec .venv/bin/uvicorn app.main:app --no-server-header --host 127.0.0.1 --port "${MYTHEN_PORT:-8642}"

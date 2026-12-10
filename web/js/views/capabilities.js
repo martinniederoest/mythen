@@ -1,4 +1,5 @@
 import { store } from '../store.js';
+import { itemLink } from './factsheet.js';
 import { el, sortedCapabilities, capabilityLabel } from '../helpers.js';
 
 export function render(container) {
@@ -20,7 +21,7 @@ export function render(container) {
     const list = el('ul', { class: 'capability-tree' });
     sorted.forEach((cap) => {
       list.appendChild(el('li', {}, [
-        el('span', { text: capabilityLabel(cap, capabilities) }),
+        el('span', {}, [capabilityLabel(cap, capabilities).slice(0, -cap.name.length || undefined), itemLink('capabilities', cap)]),
         el('button', { class: 'btn small', text: 'Edit', onclick: () => showForm(cap) }),
         el('button', { class: 'btn small danger', text: 'Delete', onclick: () => onDelete(cap) })
       ]));

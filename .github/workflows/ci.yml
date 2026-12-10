@@ -20,9 +20,27 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: python -m pytest -q
 
+  # Browser-Tests (Playwright) gegen einen eigenen Server mit Wegwerf-Datenbank, siehe e2e/run.mjs
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r requirements.txt
+      - run: npm install --no-save --no-package-lock playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      - run: node e2e/run.mjs
+        env:
+          PYTHON: python
+
   # Docker-Image für agadi.ch und den Mac mini: ghcr.io/martinniederoest/mythen:latest (und :<commit>)
   image:
-    needs: test
+    needs: [test, e2e]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:

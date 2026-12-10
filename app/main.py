@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -36,6 +37,13 @@ async def lifespan(_app):
 app = FastAPI(title="MythenApp", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    # Nur die betroffenen Felder nennen, nie die gesendeten Werte zurückgeben (z. B. Passwörter).
+    fields = sorted({".".join(str(p) for p in e.get("loc", [])[1:]) or "Anfrage" for e in exc.errors()})
+    return JSONResponse({"detail": "Ungültige Angaben: " + ", ".join(fields[:5])}, status_code=422)
+
+
 @app.middleware("http")
 async def security(request: Request, call_next):
     # Simple CSRF guard: every state-changing API call must come from our own script (custom header -> the browser
@@ -52,6 +60,9 @@ async def security(request: Request, call_next):
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
         "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
     )
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if COOKIE_SECURE:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     else:
@@ -75,13 +86,14 @@ class LoginIn(BaseModel):
 
 
 @app.post("/api/login")
-def login(body: LoginIn, response: Response):
+def login(body: LoginIn, request: Request, response: Response):
     username = body.username.strip()
-    if auth.is_throttled(username):
+    ip = request.client.host if request.client else None
+    if auth.is_throttled(username, ip):
         raise HTTPException(status_code=429, detail="Zu viele Fehlversuche. Bitte in 15 Minuten nochmals versuchen.")
     user = auth.authenticate(username, body.password)
     if user is None:
-        auth.record_fail(username)
+        auth.record_fail(username, ip)
         with db.tx() as conn:
             db.audit(conn, username, "login_failed")
         raise HTTPException(status_code=401, detail="Benutzername oder Passwort falsch.")
@@ -329,6 +341,58 @@ async def excel_import(
             out["version"] = _store_dataset(
                 conn, access, result.data, "excel_import",
                 f"{file.filename}: " + ", ".join(f"{k}={v}" for k, v in result.counts.items()),
+            )
+        out["applied"] = True
+    return out
+
+
+# Geschäftsprozesse separat (Entscheid 10.12.2026): eigene Excel-Datei nur mit dem Blatt "Prozesse". Der Import
+# ersetzt nur die Prozesse; Capabilities werden über ihren Namen aus den bestehenden Daten zugeordnet.
+PROCESS_ONLY = ["processes"]
+
+
+@app.get("/api/t/{tenant_id}/excel/processes/template")
+def process_template(access=Depends(auth.require("viewer"))):
+    return Response(excel.build_workbook(None, only=PROCESS_ONLY), media_type=XLSX,
+                    headers={"Content-Disposition": 'attachment; filename="mythen-prozesse-vorlage.xlsx"'})
+
+
+@app.get("/api/t/{tenant_id}/excel/processes/export")
+def process_export(access=Depends(auth.require("viewer"))):
+    with db.tx() as conn:
+        data = json.loads(_read_dataset(conn, access.tenant_id)["data"])
+    stamp = time.strftime("%Y-%m-%d")
+    name = _filename_part(access.tenant["name"])
+    return Response(excel.build_workbook(model.normalize(data), only=PROCESS_ONLY), media_type=XLSX,
+                    headers={"Content-Disposition": f'attachment; filename="mythen-prozesse-{name}-{stamp}.xlsx"'})
+
+
+@app.post("/api/t/{tenant_id}/excel/processes/import")
+async def process_import(
+    file: UploadFile = File(...),
+    apply: bool = Query(False),
+    version: int | None = Query(None),
+    access=Depends(auth.require("editor")),
+):
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=f"Die Datei ist grösser als {MAX_UPLOAD_BYTES // 1024 // 1024} MB.")
+    with db.tx() as conn:
+        checked = _read_dataset(conn, access.tenant_id)
+    current = json.loads(checked["data"])
+    result = excel.parse_workbook(content, only=PROCESS_ONLY, base=current)
+    out = {"ok": not result.errors, "errors": result.errors, "warnings": result.warnings,
+           "counts": result.counts, "applied": False}
+    if apply and result.data is not None:
+        with db.tx() as conn:
+            row = _read_dataset(conn, access.tenant_id)
+            # Teil-Import baut auf dem geprüften Stand auf: hat sich inzwischen etwas geändert, neu prüfen lassen.
+            if row["version"] != checked["version"] or (version is not None and row["version"] != version):
+                raise HTTPException(status_code=409, detail="Die Daten wurden inzwischen geändert. Bitte neu prüfen.")
+            excel.keep_comments(current, result.data)
+            out["version"] = _store_dataset(
+                conn, access, result.data, "excel_import",
+                f"{file.filename} (nur Prozesse): {result.counts.get('processes', 0)} Prozesse",
             )
         out["applied"] = True
     return out

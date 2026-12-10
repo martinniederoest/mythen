@@ -829,3 +829,17 @@ a.kpi:hover { border-color: var(--accent); }
 .fs-attrs th { width: 40%; }
 .fs-attrs td { overflow-wrap: anywhere; }
 .domain-heading { margin: 1rem 0 0.25rem; font-size: 1rem; }
+
+/* ---------- Prozesslandkarte (3 Ebenen) ---------- */
+.pm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+.pm-l1 { background: var(--panel); border: 1px solid var(--border); border-top: 4px solid var(--accent); border-radius: 8px; padding: 0.85rem; }
+.pm-l2 { border: 1px solid var(--border); border-radius: 6px; padding: 0.6rem; margin-top: 0.6rem; background: #f9fafb; }
+.pm-l3 { list-style: none; margin: 0.4rem 0 0; padding: 0; }
+.pm-l3 li { border-left: 3px solid #c7d2fe; padding: 0.25rem 0 0.25rem 0.6rem; margin: 0.3rem 0; font-size: 0.9rem; }
+.pm-head { display: flex; align-items: baseline; gap: 0.4rem; flex-wrap: wrap; font-weight: 600; }
+.pm-level { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; margin-right: 0.3rem; }
+.pm-caps { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.35rem; }
+.pm-matrix td { text-align: center; }
+.pm-matrix td.pm-name { text-align: left; white-space: nowrap; }
+.pm-matrix tr.pm-row-l1 td.pm-name { font-weight: 600; }
+.pm-matrix tfoot th { font-size: 0.8rem; color: var(--muted); }

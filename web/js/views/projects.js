@@ -1,4 +1,5 @@
 import { store } from '../store.js';
+import { itemLink } from './factsheet.js';
 import { el, badge, sortedCapabilities, capabilityLabel, multiSelectCheckboxes, getCheckedValues, formatDate } from '../helpers.js';
 
 export function render(container) {
@@ -31,7 +32,7 @@ export function render(container) {
     const tbody = el('tbody');
     projects.forEach((p) => {
       tbody.appendChild(el('tr', {}, [
-        el('td', { text: p.name }),
+        el('td', {}, [itemLink('projects', p)]),
         el('td', {}, [badge(p.status, p.status)]),
         el('td', { text: formatDate(p.startDate) }),
         el('td', { text: formatDate(p.endDate) }),

@@ -16,12 +16,14 @@ export const DATA_CLASSIFICATIONS = ['Öffentlich', 'Intern', 'Vertraulich', 'St
 export const INTERFACE_FREQUENCIES = ['Echtzeit', 'Stündlich', 'Täglich', 'Wöchentlich', 'Bei Bedarf'];
 export const INTERFACE_TECHNOLOGIES = ['REST', 'SOAP', 'Messaging', 'Datei', 'Datenbank', 'Andere'];
 export const TECH_RESOLUTIONS = ['Standard', 'Zulässig', 'Auslaufend', 'Verboten'];
+export const LICENSE_MODELS = ['Open Source', 'Kauflizenz', 'Abonnement', 'Eigenentwicklung'];
 
 // Felder, die jedes Fact Sheet zusätzlich hat (im Steckbrief bearbeitbar).
 export const COMMON_FIELDS = [
   { key: 'responsible', label: 'Verantwortlich', kind: 'text' },
   { key: 'accountable', label: 'Rechenschaftspflichtig', kind: 'text' },
-  { key: 'tags', label: 'Tags', kind: 'tags' }
+  { key: 'tags', label: 'Tags', kind: 'tags' },
+  { key: 'notes', label: 'Bemerkungen', kind: 'textarea' }
 ];
 
 export const FACT_SHEETS = [
@@ -44,16 +46,18 @@ export const FACT_SHEETS = [
     fields: [
       { key: 'name', label: 'Name', kind: 'text', required: true },
       { key: 'parentId', label: 'Übergeordnet', kind: 'ref', target: 'capabilities' },
-      { key: 'description', label: 'Beschreibung', kind: 'textarea' }
+      { key: 'description', label: 'Beschreibung', kind: 'textarea' },
+      { key: 'maturity', label: 'Reifegrad (1-5)', kind: 'int', min: 1, max: 5, extra: true },
+      { key: 'strategicImportance', label: 'Strategische Bedeutung', kind: 'select', options: LEVELS, extra: true }
     ]
   },
   {
     collection: 'processes', label: 'Prozess / Wertstrom', plural: 'Prozesse & Wertströme', route: '/processes', generic: true,
-    hint: 'Geschäftsprozesse, Wertströme und Customer Journeys (Business Context) mit den unterstützenden Capabilities.',
+    hint: 'Geschäftsprozesse in bis zu 3 Ebenen, Wertströme und Customer Journeys mit den unterstützenden Capabilities. Eine Capability darf in mehreren Prozessen vorkommen.',
     fields: [
       { key: 'name', label: 'Name', kind: 'text', required: true },
       { key: 'type', label: 'Art', kind: 'select', options: PROCESS_TYPES, default: 'Prozess' },
-      { key: 'parentId', label: 'Übergeordnet', kind: 'ref', target: 'processes' },
+      { key: 'parentId', label: 'Übergeordneter Prozess', kind: 'ref', target: 'processes', maxDepth: 3 },
       { key: 'description', label: 'Beschreibung', kind: 'textarea' },
       { key: 'capabilityIds', label: 'Capabilities', kind: 'refs', target: 'capabilities' }
     ]
@@ -81,7 +85,8 @@ export const FACT_SHEETS = [
     collection: 'segments', label: 'Segment', plural: 'Segmente', route: '/segments',
     fields: [
       { key: 'name', label: 'Name', kind: 'text', required: true },
-      { key: 'domainId', label: 'Domain', kind: 'ref', target: 'domains', extra: true }
+      { key: 'domainId', label: 'Domain', kind: 'ref', target: 'domains', extra: true },
+      { key: 'description', label: 'Beschreibung', kind: 'textarea', extra: true }
     ]
   },
   {
@@ -101,6 +106,7 @@ export const FACT_SHEETS = [
       { key: 'annualCost', label: 'Jahreskosten', kind: 'number', min: 0 },
       { key: 'hostingType', label: 'Betriebsart', kind: 'select', options: HOSTING_TYPES, extra: true },
       { key: 'userCount', label: 'Anzahl Nutzende', kind: 'int', min: 0, extra: true },
+      { key: 'url', label: 'Link (URL)', kind: 'text', extra: true },
       { key: 'segmentId', label: 'Segment', kind: 'ref', target: 'segments' },
       { key: 'successorApplicationId', label: 'Nachfolger', kind: 'ref', target: 'applications' },
       { key: 'capabilityIds', label: 'Capabilities', kind: 'refs', target: 'capabilities' },
@@ -154,6 +160,8 @@ export const FACT_SHEETS = [
       { key: 'techCategoryId', label: 'Technologie-Kategorie', kind: 'ref', target: 'techCategories', extra: true },
       { key: 'resolution', label: 'Technologie-Bewertung', kind: 'select', options: TECH_RESOLUTIONS, extra: true },
       { key: 'vendorId', label: 'Hersteller', kind: 'ref', target: 'vendors', extra: true },
+      { key: 'version', label: 'Version', kind: 'text', extra: true },
+      { key: 'licenseModel', label: 'Lizenzmodell', kind: 'select', options: LICENSE_MODELS, extra: true },
       { key: 'eolDate', label: 'End-of-Life', kind: 'date' },
       { key: 'eosDate', label: 'End-of-Support', kind: 'date' },
       { key: 'riskNotes', label: 'Risiko-Notizen', kind: 'textarea' }
@@ -175,7 +183,9 @@ export const FACT_SHEETS = [
       { key: 'criticality', label: 'Kritikalität', kind: 'select', options: LEVELS },
       { key: 'qualityRating', label: 'Qualität', kind: 'int', min: 0, max: 5 },
       { key: 'contractEnd', label: 'Vertragsende', kind: 'date' },
-      { key: 'annualCost', label: 'Jahreskosten', kind: 'number', min: 0 }
+      { key: 'annualCost', label: 'Jahreskosten', kind: 'number', min: 0 },
+      { key: 'contactPerson', label: 'Ansprechperson', kind: 'text', extra: true },
+      { key: 'website', label: 'Website', kind: 'text', extra: true }
     ]
   },
   {
@@ -187,6 +197,8 @@ export const FACT_SHEETS = [
       { key: 'startDate', label: 'Start', kind: 'date' },
       { key: 'endDate', label: 'Ende', kind: 'date' },
       { key: 'budget', label: 'Budget', kind: 'number', min: 0, extra: true },
+      { key: 'projectManager', label: 'Projektleitung', kind: 'text', extra: true },
+      { key: 'progress', label: 'Fortschritt (%)', kind: 'int', min: 0, max: 100, extra: true },
       { key: 'strategicValue', label: 'Strategischer Wert', kind: 'select', options: STRATEGIC_VALUES },
       { key: 'riskLevel', label: 'Risiko', kind: 'select', options: STRATEGIC_VALUES },
       { key: 'capabilityIds', label: 'Capabilities', kind: 'refs', target: 'capabilities' },
@@ -200,6 +212,7 @@ export const FACT_SHEETS = [
       { key: 'description', label: 'Beschreibung', kind: 'textarea' },
       { key: 'startDate', label: 'Start', kind: 'date' },
       { key: 'endDate', label: 'Ende', kind: 'date' },
+      { key: 'status', label: 'Status', kind: 'select', options: PROJECT_STATUSES, extra: true },
       { key: 'capabilityIds', label: 'Capabilities', kind: 'refs', target: 'capabilities' },
       { key: 'applicationIds', label: 'Applikationen', kind: 'refs', target: 'applications' },
       { key: 'projectIds', label: 'Projekte', kind: 'refs', target: 'projects' }
@@ -211,14 +224,18 @@ export const FACT_SHEETS = [
       { key: 'title', label: 'Titel', kind: 'text', required: true },
       { key: 'severity', label: 'Schweregrad', kind: 'select', options: LEVELS },
       { key: 'status', label: 'Status', kind: 'select', options: RISK_STATUSES },
-      { key: 'description', label: 'Beschreibung', kind: 'textarea' }
+      { key: 'description', label: 'Beschreibung', kind: 'textarea' },
+      { key: 'probability', label: 'Eintrittswahrscheinlichkeit', kind: 'select', options: LEVELS, extra: true },
+      { key: 'mitigation', label: 'Massnahmen', kind: 'textarea', extra: true },
+      { key: 'dueDate', label: 'Fällig bis', kind: 'date', extra: true }
     ]
   },
   {
     collection: 'zielbilder', label: 'Zielbild', plural: 'Zielbilder', route: '/zielbild',
     fields: [
       { key: 'name', label: 'Name', kind: 'text', required: true },
-      { key: 'targetDate', label: 'Zieldatum', kind: 'date' }
+      { key: 'targetDate', label: 'Zieldatum', kind: 'date' },
+      { key: 'description', label: 'Beschreibung', kind: 'textarea', extra: true }
     ]
   }
 ];
@@ -234,6 +251,42 @@ export const SEGMENT_DOMAIN = {
   'System Operations': 'Grid', 'Operational Planning & Optimization': 'Grid', 'Market Operations': 'Market',
   'Data & Development': 'IT', 'Corporate Services': 'Corporate'
 };
+
+export const MAX_PROCESS_LEVELS = 3;
+
+// Ebene eines Objekts in seiner Hierarchie (1 = oberste)
+export function depthOf(items, id) {
+  const byId = new Map(items.map((i) => [i.id, i]));
+  let depth = 0;
+  const seen = new Set();
+  let cur = byId.get(id);
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    depth += 1;
+    cur = cur.parentId ? byId.get(cur.parentId) : null;
+  }
+  return depth;
+}
+
+// Anzahl Ebenen unterhalb eines Objekts (0 = keine Kinder)
+export function subtreeHeight(items, id, seen = new Set()) {
+  if (seen.has(id)) return 0;
+  seen.add(id);
+  const kids = items.filter((i) => i.parentId === id);
+  return kids.length ? 1 + Math.max(...kids.map((k) => subtreeHeight(items, k.id, seen))) : 0;
+}
+
+export function isDescendant(items, candidateId, ancestorId) {
+  const byId = new Map(items.map((i) => [i.id, i]));
+  let cur = byId.get(candidateId);
+  const seen = new Set();
+  while (cur && cur.parentId && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    if (cur.parentId === ancestorId) return true;
+    cur = byId.get(cur.parentId);
+  }
+  return false;
+}
 
 export const NEW_COLLECTIONS = FACT_SHEETS.filter((f) => f.generic).map((f) => f.collection);
 
@@ -265,7 +318,7 @@ export function isFilled(value) {
 // Vollständigkeit 0..100 über die Attribute des Typs plus Verantwortlich (wie die Completion in LeanIX).
 // Folgefelder, die nur in bestimmten Phasen Sinn ergeben (Phase-Out, Retired, Nachfolger), zählen nicht.
 const OPTIONAL_KEYS = new Set(['parentId', 'lifecycleDates.phaseOutFrom', 'lifecycleDates.retiredFrom',
-  'successorApplicationId', 'eosDate', 'riskNotes', 'platformId', 'componentIds']);
+  'successorApplicationId', 'eosDate', 'riskNotes', 'platformId', 'componentIds', 'url', 'website', 'dueDate']);
 
 export function completeness(item, sheet) {
   const keys = sheet.fields.filter((f) => !OPTIONAL_KEYS.has(f.key)).map((f) => f.key).concat(['responsible']);

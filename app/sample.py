@@ -230,6 +230,7 @@ def sample_dataset() -> dict:
     ]
 
     _add_leanix_extensions(data, caps, apps, comps, vend, projs)
+    _add_more_attributes(data, caps, apps, comps, vend, projs)
     return data
 
 
@@ -267,8 +268,27 @@ def _add_leanix_extensions(data, caps, apps, comps, vend, projs) -> None:
          ["Störungsmanagement", "Netzführung"])
     proc("Schaltung durchführen", "Prozess", "Netz sicher betreiben", "Schaltauftrag planen, freigeben, ausführen.",
          ["Schaltauftragsmanagement", "Ausschaltplanung"])
-    proc("Anlage warten", "Prozess", None, "Inspektion und Wartung der Anlagen.", ["Instandhaltung"])
-    proc("Rechnung stellen", "Prozess", None, "Netznutzung abrechnen.", ["Fakturierung", "Bilanzgruppenmanagement"])
+    # Ebene 3 (Prozessschritte); Capabilities kommen bewusst in mehreren Prozessen vor
+    proc("Störung erkennen", "Prozess", "Störung beheben", "Alarm im Leitsystem bewerten.",
+         ["Störungsmanagement", "Netzführung"])
+    proc("Störung eingrenzen", "Prozess", "Störung beheben", "Fehlerort bestimmen.", ["Störungsmanagement"])
+    proc("Versorgung wiederherstellen", "Prozess", "Störung beheben", "Umschalten und Wiederzuschalten.",
+         ["Netzführung", "Schaltauftragsmanagement"])
+    proc("Schaltauftrag planen", "Prozess", "Schaltung durchführen", "Schaltprogramm erstellen.",
+         ["Schaltauftragsmanagement", "Ausschaltplanung"])
+    proc("Schaltung freigeben", "Prozess", "Schaltung durchführen", "Vier-Augen-Freigabe.", ["Schaltauftragsmanagement"])
+    proc("Anlagen bewirtschaften", "Wertstrom", None, "Anlagen über den ganzen Lebenszyklus betreuen.",
+         ["Instandhaltung", "Controlling"])
+    proc("Anlage warten", "Prozess", "Anlagen bewirtschaften", "Inspektion und Wartung der Anlagen.", ["Instandhaltung"])
+    proc("Inspektion planen", "Prozess", "Anlage warten", "Inspektionen terminieren.", ["Instandhaltung", "Ausschaltplanung"])
+    proc("Wartung ausführen", "Prozess", "Anlage warten", "Arbeiten vor Ort durchführen.", ["Instandhaltung"])
+    proc("Abrechnen", "Wertstrom", None, "Von Messdaten bis zum Zahlungseingang.", ["Finanzen", "Energiemarkt"])
+    proc("Rechnung stellen", "Prozess", "Abrechnen", "Netznutzung abrechnen.", ["Fakturierung", "Bilanzgruppenmanagement"])
+    proc("Messdaten übernehmen", "Prozess", "Rechnung stellen", "Zählerdaten prüfen und übernehmen.",
+         ["Bilanzgruppenmanagement", "Datenplattform"])
+    proc("Rechnung erstellen", "Prozess", "Rechnung stellen", "Rechnung erzeugen und versenden.", ["Fakturierung"])
+    proc("Zahlung überwachen", "Prozess", "Rechnung stellen", "Zahlungseingang und Mahnwesen.",
+         ["Fakturierung", "Controlling"])
     proc("Partner-Onboarding", "Customer Journey", None, "Neuer Marktpartner bis zur ersten Abrechnung.",
          ["Bilanzgruppenmanagement", "Regelenergie"])
     data["processes"] = list(procs.values())
@@ -436,3 +456,72 @@ def _add_leanix_extensions(data, caps, apps, comps, vend, projs) -> None:
         {"id": uid(), "author": "admin", "ts": "2026-12-01T14:00:00Z",
          "text": "Migration auf PostgreSQL läuft, 2 von 4 Datenbanken erledigt."},
     ]
+
+
+def _add_more_attributes(data, caps, apps, comps, vend, projs) -> None:
+    """Zusatzattribute (Prüfung 10.12.2026): Reifegrad und Bedeutung je Capability, Version und Lizenz je Komponente,
+    Ansprechperson und Website je Vendor, Projektleitung und Fortschritt, Epic-Status, Risiko-Massnahmen,
+    Beschreibungen von Segmenten und Zielbildern sowie Bemerkungen auf allen Objekten."""
+    levels = model.CRITICALITY_LEVELS
+    for i, c in enumerate(data["capabilities"]):
+        c["maturity"] = i % 5 + 1
+        c["strategicImportance"] = levels[i % len(levels)]
+    versions = {"Oracle Database 12c": "12.2", "PostgreSQL 16": "16.4", ".NET Framework 4.8": "4.8.1",
+                "Spring Boot 3.3": "3.3.5", "Windows Server 2016": "1607", "Red Hat Enterprise Linux 9": "9.4",
+                "IBM MQ 9.1": "9.1.0", "Apache Kafka 3.8": "3.8.0", "Java 8": "8u421", "Python 3.13": "3.13.1",
+                "VMware vSphere 7": "7.0 U3", "Kubernetes 1.31": "1.31.2"}
+    licences = {"PostgreSQL 16": "Open Source", "Apache Kafka 3.8": "Open Source", "Python 3.13": "Open Source",
+                "Kubernetes 1.31": "Open Source", "Spring Boot 3.3": "Open Source", "Red Hat Enterprise Linux 9": "Abonnement",
+                "VMware vSphere 7": "Abonnement", "Java 8": "Abonnement"}
+    for name, comp in comps.items():
+        comp["version"] = versions[name]
+        comp["licenseModel"] = licences.get(name, "Kauflizenz")
+    comps["Python 3.13"]["licenseModel"] = "Open Source"
+    data["components"].append({
+        "id": model.uid(), "name": "GridControl Adapter", "category": "Framework", "eolDate": "", "eosDate": "",
+        "riskNotes": "", "techCategoryId": comps["Java 8"]["techCategoryId"], "resolution": "Zulässig",
+        "vendorId": None, "version": "2.1", "licenseModel": "Eigenentwicklung",
+    })
+    contacts = {"Helvetia Grid Software AG": ("Reto Brunner", "https://grid-software.example"),
+                "Alpen Analytics GmbH": ("Sara Wyss", "https://alpen-analytics.example"),
+                "Rheintal IT Services": ("Marco Rossi", "https://rheintal-it.example"),
+                "Cloudberg Solutions": ("Lea Fischer", "https://cloudberg.example"),
+                "Office Partner AG": ("Jonas Graf", "https://office-partner.example")}
+    for name, (person, web) in contacts.items():
+        vend[name]["contactPerson"] = person
+        vend[name]["website"] = web
+    for name, app in apps.items():
+        app["url"] = "https://" + name.lower().replace(" ", "-") + ".muster.example"
+    progress = {"Leitsystem-Erneuerung": ("Anna Keller", 45), "Datenbank-Migration Oracle": ("Daniel Huber", 50),
+                "HR in die Cloud": ("Eva Brunner", 0), "Billing-Ablösung": ("Beat Meier", 100),
+                "Prognose 2.0": ("Claudia Frei", 5)}
+    for name, (pm, pct) in progress.items():
+        projs[name]["projectManager"] = pm
+        projs[name]["progress"] = pct
+    for epic, status in zip(data["epics"], model.PROJECT_STATUSES):
+        epic["status"] = status
+    measures = ["Migration auf PostgreSQL bis 03/2027", "Umstieg auf Kafka im Projekt Leitsystem-Erneuerung",
+                "Migrationsplan Server 2022", "Support-Vertrag verlängert", "Zweitanbieter prüfen",
+                "Persönliche Konten einführen", "TLS 1.3 und Zertifikatsüberwachung"]
+    due = ["2027-03-31", "2027-06-30", "2026-12-31", "2030-12-31", "2027-12-31", "2026-09-30", "2026-06-30"]
+    for i, r in enumerate(data["riskFindings"]):
+        r["probability"] = levels[(i + 1) % len(levels)]
+        r["mitigation"] = measures[i]
+        r["dueDate"] = due[i]
+    seg_desc = {"System Operations": "Echtzeit-Betrieb des Netzes", "Operational Planning & Optimization": "Planung bis Day-Ahead",
+                "Market Operations": "Strommarkt und Bilanzgruppen", "Data & Development": "Daten und Analytik",
+                "Corporate Services": "Finanzen und Personal"}
+    for seg in data["segments"]:
+        seg["description"] = seg_desc.get(seg["name"], "")
+    for z, desc in zip(data["zielbilder"], ["Leitsystem und Kernprozesse erneuert", "Datengetriebene Organisation"]):
+        z["description"] = desc
+    notes = ["Jährlich im Architektur-Board prüfen.", "Daten aus Workshop 11/2026.", "", "Abgestimmt mit Fachbereich."]
+    n = 0
+    for key in model.COLLECTIONS:
+        if key == "zielbilder":
+            continue
+        for item in data[key]:
+            note = notes[n % len(notes)]
+            n += 1
+            if note:
+                item["notes"] = note

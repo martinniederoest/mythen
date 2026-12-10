@@ -42,9 +42,9 @@ def demo_dataset():
                    "capabilityIds": ["c1"], "applicationIds": ["a2"], "projectIds": ["p1"]}],
         "riskFindings": [{"id": "r1", "title": "Oracle alt", "severity": "High", "description": "",
                           "targetType": "component", "targetId": "k1", "status": "Open"}],
-        "zielbilder": [{"id": "z1", "name": "Zielbild 2027", "targetDate": "2027-12-31",
+        "zielbilder": [{"id": "z1", "name": "Zielbild 2027", "targetDate": "2027-12-31", "description": "Ziel",
                         "entries": [{"id": "ze1", "capabilityId": "c2", "applicationId": "a2", "note": "x"}]},
-                       {"id": "z2", "name": "Leer", "targetDate": "", "entries": []}],
+                       {"id": "z2", "name": "Leer", "targetDate": "", "description": "", "entries": []}],
     }
 
 
@@ -240,3 +240,113 @@ def test_segment_domain_column():
     assert result.errors == []
     grid = result.data["domains"][0]["id"]
     assert [(s["name"], s["domainId"]) for s in result.data["segments"]] == [("Netz", grid), ("Ohne", None)]
+
+
+# ---------------------------------------------------------------- Geschäftsprozesse (3 Ebenen, eigene Excel-Datei)
+
+def test_process_levels_limited_to_three():
+    ok = _sheet_with({"Prozesse": [{"Name": "L1"}, {"Name": "L2", "Übergeordnet": "L1"}, {"Name": "L3", "Übergeordnet": "L2"}]})
+    assert excel.parse_workbook(ok).errors == []
+    deep = _sheet_with({"Prozesse": [{"Name": "L1"}, {"Name": "L2", "Übergeordnet": "L1"},
+                                     {"Name": "L3", "Übergeordnet": "L2"}, {"Name": "L4", "Übergeordnet": "L3"}]})
+    errors = excel.parse_workbook(deep).errors
+    assert any("'L4' liegt auf Ebene 4" in e for e in errors)
+
+
+def test_sample_processes_have_three_levels_and_shared_capabilities():
+    from app.sample import sample_dataset
+    data = sample_dataset()
+    depth = excel._depths(data["processes"])
+    assert set(depth.values()) == {1, 2, 3}
+    counts = {}
+    for p in data["processes"]:
+        for c in p["capabilityIds"]:
+            counts[c] = counts.get(c, 0) + 1
+    assert max(counts.values()) >= 3  # eine Capability in mehreren Prozessen
+
+
+def _process_file(rows):
+    wb = load_workbook(io.BytesIO(excel.build_workbook(None, only=["processes"])))
+    ws = wb["Prozesse"]
+    headers = [c.value for c in ws[1]]
+    for row in rows:
+        ws.append([row.get(h, "") for h in headers])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_process_file_has_only_process_sheet(clients):
+    for path in ("excel/processes/template", "excel/processes/export"):
+        r = clients["viewer"].get(f"/api/t/{clients['A']}/{path}")
+        assert r.status_code == 200 and r.headers["content-type"] == XLSX
+        wb = load_workbook(io.BytesIO(r.content))
+        assert [n for n in wb.sheetnames if n not in ("Anleitung", "Listen")] == ["Prozesse"]
+
+
+def test_process_export_in_tree_order_with_level():
+    from app.sample import sample_dataset
+    data = sample_dataset()
+    wb = load_workbook(io.BytesIO(excel.build_workbook(data, only=["processes"])))
+    ws = wb["Prozesse"]
+    headers = [c.value for c in ws[1]]
+    rows = [dict(zip(headers, r)) for r in ws.iter_rows(min_row=2, values_only=True)]
+    names = [r["Name"] for r in rows]
+    assert names.index("Störung beheben") < names.index("Störung erkennen") < names.index("Schaltung durchführen")
+    assert {r["Name"]: r["Ebene"] for r in rows}["Zahlung überwachen"] == 3
+
+
+def test_process_import_replaces_only_processes(clients):
+    ed, a = clients["editor"], clients["A"]
+    data = demo_dataset()
+    data["processes"] = [{"id": "p-alt", "name": "Alt", "parentId": None, "capabilityIds": []},
+                         {"id": "p-bleibt", "name": "Bleibt", "parentId": None, "capabilityIds": [],
+                          "comments": [{"id": "k", "author": "x", "ts": "2026-12-10T10:00:00Z", "text": "Notiz"}]}]
+    data["applications"][0]["processIds"] = ["p-alt", "p-bleibt"]
+    assert ed.put(f"/api/t/{a}/data", json={"version": 1, "data": data}).status_code == 200
+    content = _process_file([
+        {"ID": "p-bleibt", "Name": "Bleibt", "Capabilities": "Finance"},
+        {"Name": "Kind", "Übergeordnet": "Bleibt", "Capabilities": "Finance; billing"},
+        {"Name": "Enkel", "Übergeordnet": "Kind", "Capabilities": "Billing"},
+    ])
+    check = ed.post(f"/api/t/{a}/excel/processes/import", files={"file": ("p.xlsx", content, XLSX)}).json()
+    assert check["ok"] and check["counts"] == {"processes": 3} and not check["applied"]
+    applied = ed.post(f"/api/t/{a}/excel/processes/import?apply=true&version=2",
+                      files={"file": ("p.xlsx", content, XLSX)}).json()
+    assert applied["applied"] and applied["version"] == 3
+    after = ed.get(f"/api/t/{a}/data").json()["data"]
+    procs = {p["name"]: p for p in after["processes"]}
+    assert set(procs) == {"Bleibt", "Kind", "Enkel"}
+    assert procs["Kind"]["parentId"] == "p-bleibt" and procs["Enkel"]["parentId"] == procs["Kind"]["id"]
+    assert procs["Kind"]["capabilityIds"] == ["c1", "c2"]  # n:m, Name ohne Gross/Klein
+    assert procs["Bleibt"]["comments"][0]["text"] == "Notiz"
+    assert after["applications"][0]["processIds"] == ["p-bleibt"]  # Verweis auf gelöschten Prozess entfernt
+    assert [c["name"] for c in after["capabilities"]] == ["Finance", "Billing"]  # Rest unverändert
+    assert len(after["applications"]) == 2 and after["projects"] == data["projects"]
+
+
+def test_process_import_errors_and_rights(clients):
+    ed, a = clients["editor"], clients["A"]
+    bad = _process_file([{"Name": "P", "Capabilities": "Gibts nicht"}, {"Name": "Q", "Übergeordnet": "Fehlt"},
+                         {"Name": "L1"}, {"Name": "L2", "Übergeordnet": "L1"}, {"Name": "L3", "Übergeordnet": "L2"},
+                         {"Name": "L4", "Übergeordnet": "L3"}])
+    res = ed.post(f"/api/t/{a}/excel/processes/import?apply=true", files={"file": ("p.xlsx", bad, XLSX)}).json()
+    assert not res["applied"] and len(res["errors"]) == 3
+    assert clients["viewer"].post(f"/api/t/{a}/excel/processes/import",
+                                  files={"file": ("p.xlsx", bad, XLSX)}).status_code == 403
+    assert clients["badmin"].get(f"/api/t/{a}/excel/processes/export").status_code == 404
+
+
+def test_process_import_conflict_when_data_changed(clients, monkeypatch):
+    ed, a = clients["editor"], clients["A"]
+    content = _process_file([{"Name": "P"}])
+    original = excel.parse_workbook
+
+    def parse_then_change(*args, **kwargs):
+        result = original(*args, **kwargs)
+        clients["admin"].post(f"/api/t/{a}/sample")  # jemand ändert die Daten während der Prüfung
+        return result
+
+    monkeypatch.setattr(excel, "parse_workbook", parse_then_change)
+    r = ed.post(f"/api/t/{a}/excel/processes/import?apply=true", files={"file": ("p.xlsx", content, XLSX)})
+    assert r.status_code == 409

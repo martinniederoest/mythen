@@ -1,4 +1,5 @@
 import { store } from '../store.js';
+import { itemLink } from './factsheet.js';
 import { el, badge, sortedCapabilities, capabilityLabel, segmentBadge } from '../helpers.js';
 
 const ORDER = ['Critical', 'High', 'Medium', 'Low'];
@@ -24,7 +25,7 @@ export function render(container) {
       const capNames = a.capabilityIds.map((id) => capabilities.find((c) => c.id === id)).filter(Boolean).map((c) => capabilityLabel(c, capabilities)).join(', ');
       const segment = segments.find((s) => s.id === a.segmentId);
       tbody.appendChild(el('tr', {}, [
-        el('td', { text: a.name }),
+        el('td', {}, [itemLink('applications', a)]),
         el('td', { text: a.owner || '–' }),
         el('td', {}, segment ? [segmentBadge(segment.name, segment.id, segments)] : ['–']),
         el('td', {}, [badge(a.lifecycleStatus, a.lifecycleStatus)]),

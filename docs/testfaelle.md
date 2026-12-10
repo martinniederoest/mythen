@@ -1,0 +1,101 @@
+# Testfälle MythenApp
+
+Stand 10.12.2026. Alle Tests laufen im CI bei jedem Push und Pull Request; das Image für agadi.ch wird nur gebaut,
+wenn beide Teile grün sind.
+
+- **Server-Tests** (pytest): `python -m pytest -q` – 78 Tests. Die Suite schlägt fehl, wenn ein API-Endpunkt in
+  keinem Test aufgerufen wird (`tests/conftest.py`, Endpunkt-Abdeckung).
+- **Browser-Tests** (Playwright): `node e2e/run.mjs` – startet einen eigenen Server mit Wegwerf-Datenbank.
+  Lokal: `PYTHON=.venv/bin/python node e2e/run.mjs` (Playwright muss installiert sein).
+
+## Anmeldung, Sitzungen, Konto (`tests/test_auth.py`, `tests/test_security.py`)
+
+| Test | Prüft |
+|---|---|
+| test_healthz, test_index_served | Gesundheitscheck, App-Seite mit CSP |
+| test_api_requires_login | Ohne Anmeldung 401 |
+| test_login_wrong_password_and_throttle | 5 Fehlversuche je Benutzer → 429 |
+| test_password_spraying_is_throttled_per_address | 20 Fehlversuche je Adresse über viele Namen → 429 |
+| test_throttle_table_is_bounded | Speicher für Fehlversuche begrenzt |
+| test_unknown_user, test_login_does_not_reveal_usernames | Gleiche Antwort für unbekannte Namen und falsche Passwörter |
+| test_logout, test_forged_and_expired_sessions | Abmelden, gefälschte und abgelaufene Sitzungen |
+| test_session_cookie_flags | Cookie HttpOnly, Secure, SameSite=Strict, Pfad /mythen; nur Hash gespeichert |
+| test_csrf_header_required | Änderungen nur mit Header X-Mythen |
+| test_must_change_password | Einmalpasswort sperrt alles ausser Passwortwechsel; Passwortregeln |
+| test_password_change_ends_other_sessions | Passwortwechsel beendet andere Sitzungen |
+| test_locking_and_reset_end_sessions | Sperren und Zurücksetzen beenden Sitzungen |
+| test_cli_create_admin | Kommandozeile: Admin anlegen, Passwort zurücksetzen, Benutzer auflisten |
+| test_me_lists_own_tenants | Nur eigene Mandanten sichtbar |
+
+## Rechte und Mandanten (`tests/test_security.py`, `tests/test_tenants.py`, `tests/test_users.py`)
+
+| Test | Prüft |
+|---|---|
+| test_role_matrix_for_every_tenant_endpoint | Leser/Bearbeiter/Admin an jedem Mandanten-Endpunkt |
+| test_other_tenant_is_invisible | IDOR: fremde Mandanten, Verlaufs- und Benutzer-IDs → 404 |
+| test_system_endpoints_only_for_superadmin | System-Endpunkte nur für Systemadmins |
+| test_mass_assignment_ignored | Zusätzliche Felder (isSuperadmin) wirken nicht |
+| test_tenant_isolation, test_superadmin_manages_tenants, test_delete_tenant_removes_its_only_accounts | Mandanten anlegen, umbenennen, löschen, trennen |
+| test_only_admins_manage_users … test_superadmin_accounts | Benutzerverwaltung, letzter Admin, Selbstschutz |
+
+## Daten, Verlauf, Musterdaten (`tests/test_data.py`, `tests/test_tenants.py`)
+
+| Test | Prüft |
+|---|---|
+| test_viewer_reads_but_cannot_write, test_editor_saves_and_conflict | Speichern, Versionskonflikt (409) |
+| test_invalid_dataset_rejected, test_dataset_size_and_shape_limits | Ungültige, zu grosse oder kaputte Daten |
+| test_dataset_is_stored_verbatim_and_returned_as_json | Skript-Code bleibt Text |
+| test_history_and_restore | Verlauf und Wiederherstellen |
+| test_sample_loads_every_collection_and_value | Musterdaten: alle Bereiche, alle Listenwerte, alle Attribute inkl. Domains, Zusatzattribute, Bemerkungen |
+| test_old_dataset_gets_new_lists, test_migration_from_single_tenant, test_fresh_database_has_sample_tenant | Übernahme älterer Daten |
+
+## Excel (`tests/test_excel.py`, `tests/test_security.py`)
+
+| Test | Prüft |
+|---|---|
+| test_roundtrip_keeps_everything, test_sample_roundtrip_keeps_every_attribute | Export → Import verliert kein Attribut |
+| test_template_has_all_sheets, test_template_import_is_empty_but_valid | Vorlage |
+| test_check_then_apply, test_import_keeps_comments | Prüfen, Übernehmen, Kommentare bleiben |
+| test_errors_are_reported_and_nothing_applied, test_lenient_formats | Fehlermeldungen mit Blatt und Zeile, tolerante Formate |
+| test_capability_cycle_detected, test_hierarchy_cycle_in_new_sheets | Kreise in Hierarchien |
+| test_interface_needs_both_applications_and_no_self_loop, test_segment_domain_column, test_tags_and_responsible_columns | Neue Spalten |
+| test_missing_sheet_warns_and_bad_file, test_upload_size_limit | Fehlende Blätter, falsche Datei, Grösse |
+| test_process_levels_limited_to_three, test_sample_processes_have_three_levels_and_shared_capabilities | Geschäftsprozesse höchstens 3 Ebenen; Capabilities in mehreren Prozessen |
+| test_process_file_has_only_process_sheet, test_process_export_in_tree_order_with_level | Eigene Prozess-Datei: nur Blatt «Prozesse», Baum-Reihenfolge, Spalte Ebene |
+| test_process_import_replaces_only_processes | Prozess-Import ersetzt nur Prozesse, ordnet Capabilities über Namen zu, behält Kommentare, entfernt verwaiste Verweise |
+| test_process_import_errors_and_rights, test_process_import_conflict_when_data_changed | Fehler (unbekannte Capability, 4. Ebene), Rechte, Konflikt bei gleichzeitiger Änderung |
+| test_excel_export_neutralises_formulas | Formel-Injektion (Pen-Test-Befund P-01) |
+| test_excel_xxe_and_entity_expansion_blocked, test_excel_garbage_and_zip_bomb | XXE, Billion Laughs, Zip-Bombe, Datenmüll |
+
+## Server-Härtung (`tests/test_security.py`)
+
+| Test | Prüft |
+|---|---|
+| test_security_headers, test_hsts_only_with_secure_cookie | CSP, X-Frame-Options, nosniff, Referrer-, Permissions-Policy, HSTS |
+| test_no_api_docs, test_no_path_traversal | Keine API-Doku, kein Zugriff auf Quellcode oder Datenbank |
+| test_validation_errors_do_not_echo_input | Fehlermeldungen geben keine gesendeten Werte zurück (P-03) |
+| test_no_server_banner_configured | Kein Server-Banner (P-04) |
+
+## Browser (`e2e/run.mjs`)
+
+| ID | Ablauf |
+|---|---|
+| E2E-01 | Anmeldung mit Fehlversuch, Einmalpasswort, Passwortwechsel |
+| E2E-02 | Alle 42 Seiten laden ohne JavaScript-Fehler |
+| E2E-03 | Dashboard mit Kennzahlen und Domains |
+| E2E-04 | Anlegen, Bearbeiten, Löschen in allen generischen Bereichen (Domains, Ziele, Prozesse, Organisationen, Plattformen, Datenobjekte, Technologie-Kategorien) |
+| E2E-05 | Pflichtfelder bei Schnittstellen |
+| E2E-06 | Steckbrief: Zusatzangaben, Bemerkung, Kommentar, bleibt nach Neuladen |
+| E2E-07 | Inventar-Suche |
+| E2E-08 | Segment einer Domain zuordnen |
+| E2E-09 | Portfolio nach Domain färben |
+| E2E-10 | Excel exportieren, prüfen, übernehmen; Kommentare bleiben |
+| E2E-11 | Verlauf wiederherstellen |
+| E2E-12 | Benutzer (Leser) anlegen, Einmalpasswort |
+| E2E-13 | Leser: Nur-Lese-Ansicht, Speichern wird vom Server abgelehnt |
+| E2E-14 | Mandant anlegen und wechseln |
+| E2E-15 | Abmelden |
+| E2E-16 | Prozesslandkarte mit 3 Ebenen und Capabilities |
+| E2E-17 | Capability in der Prozess-Capability-Matrix zuordnen, bleibt nach Neuladen |
+| E2E-18 | Prozess auf Ebene 3 kann keine Unterprozesse haben |
+| E2E-19 | Prozesse separat als Excel exportieren, prüfen und übernehmen |

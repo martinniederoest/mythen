@@ -7,6 +7,7 @@ history and can be restored).
 """
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import io
 import re
@@ -28,7 +29,7 @@ REF_SEP = re.compile(r"[;\n]")
 class Col:
     header: str
     key: str  # attribute of the object; "lifecycleDates.planned" for nested values
-    kind: str = "text"  # text | date | number | int | enum | ref | refs | list (Texte mit ";")
+    kind: str = "text"  # text | date | number | int | enum | ref | refs | list (Texte mit ";") | level (berechnet)
     required: bool = False
     options: list[str] | None = None  # enum values
     target: str | None = None  # collection for ref/refs
@@ -55,11 +56,14 @@ SHEETS: list[Sheet] = [
     Sheet("Segmente", "segments", [
         Col("Name", "name", required=True),
         Col("Domain", "domainId", "ref", target="domains", default=None),
+        Col("Beschreibung", "description"),
     ], hint="Segmente zur Klassifizierung von Applikationen; Spalte 'Domain' = Name aus dem Blatt Domains."),
     Sheet("Capabilities", "capabilities", [
         Col("Name", "name", required=True),
         Col("Übergeordnete Capability", "parentId", "ref", target="capabilities", default=None),
         Col("Beschreibung", "description"),
+        Col("Reifegrad (1-5)", "maturity", "int", default=None, min=1, max=5),
+        Col("Strategische Bedeutung", "strategicImportance", "enum", options=model.CRITICALITY_LEVELS, default=""),
     ], hint="Business Capabilities; Hierarchie über die Spalte 'Übergeordnete Capability' (Name)."),
     Sheet("Komponenten", "components", [
         Col("Name", "name", required=True),
@@ -67,6 +71,8 @@ SHEETS: list[Sheet] = [
         Col("Technologie-Kategorie", "techCategoryId", "ref", target="techCategories", default=None),
         Col("Technologie-Bewertung", "resolution", "enum", options=model.TECH_RESOLUTIONS, default=""),
         Col("Hersteller", "vendorId", "ref", target="vendors", default=None),
+        Col("Version", "version"),
+        Col("Lizenzmodell", "licenseModel", "enum", options=model.LICENSE_MODELS, default=""),
         Col("EOL-Datum", "eolDate", "date"),
         Col("EOS-Datum", "eosDate", "date"),
         Col("Risiko-Notizen", "riskNotes"),
@@ -77,6 +83,8 @@ SHEETS: list[Sheet] = [
         Col("Qualität (1-5)", "qualityRating", "int", default=0, min=0, max=5),
         Col("Vertragsende", "contractEnd", "date"),
         Col("Jahreskosten", "annualCost", "number", default=0, min=0),
+        Col("Ansprechperson", "contactPerson"),
+        Col("Website", "website"),
     ]),
     Sheet("Applikationen", "applications", [
         Col("Name", "name", required=True),
@@ -98,6 +106,7 @@ SHEETS: list[Sheet] = [
         Col("Segment", "segmentId", "ref", target="segments", default=None),
         Col("Betriebsart", "hostingType", "enum", options=model.HOSTING_TYPES, default=""),
         Col("Anzahl Nutzende", "userCount", "int", default=None, min=0),
+        Col("Link (URL)", "url"),
         Col("Unterstützte Prozesse", "processIds", "refs", target="processes", default=[]),
         Col("Nutzende Organisationen", "organizationIds", "refs", target="organizations", default=[]),
         Col("Plattform", "platformId", "ref", target="platforms", default=None),
@@ -109,6 +118,8 @@ SHEETS: list[Sheet] = [
         Col("Start", "startDate", "date"),
         Col("Ende", "endDate", "date"),
         Col("Budget", "budget", "number", default=None, min=0),
+        Col("Projektleitung", "projectManager"),
+        Col("Fortschritt (%)", "progress", "int", default=None, min=0, max=100),
         Col("Capabilities", "capabilityIds", "refs", target="capabilities", default=[]),
         Col("Applikationen", "applicationIds", "refs", target="applications", default=[]),
         Col("Strategischer Wert", "strategicValue", "enum", options=model.STRATEGIC_VALUES, default="Medium"),
@@ -122,6 +133,7 @@ SHEETS: list[Sheet] = [
         Col("Capabilities", "capabilityIds", "refs", target="capabilities", default=[]),
         Col("Applikationen", "applicationIds", "refs", target="applications", default=[]),
         Col("Projekte", "projectIds", "refs", target="projects", default=[]),
+        Col("Status", "status", "enum", options=model.PROJECT_STATUSES, default=""),
     ]),
     Sheet("Risiken", "riskFindings", [
         Col("Titel", "title", required=True),
@@ -130,6 +142,9 @@ SHEETS: list[Sheet] = [
         Col("Beschreibung", "description"),
         Col("Betrifft Typ", "targetType", "enum", options=model.RISK_TARGET_TYPES, default="component"),
         Col("Betrifft", "targetId", "text"),  # name of an application or component, resolved by targetType
+        Col("Eintrittswahrscheinlichkeit", "probability", "enum", options=model.CRITICALITY_LEVELS, default=""),
+        Col("Massnahmen", "mitigation"),
+        Col("Fällig bis", "dueDate", "date"),
     ], name_key="title", hint="'Betrifft Typ' ist application oder component, 'Betrifft' der Name."),
     Sheet("Ziele", "objectives", [
         Col("Name", "name", required=True),
@@ -143,11 +158,13 @@ SHEETS: list[Sheet] = [
     ], hint="Strategische Ziele mit Capabilities und Projekten, die darauf einzahlen."),
     Sheet("Prozesse", "processes", [
         Col("Name", "name", required=True),
+        Col("Ebene", "level", "level"),
         Col("Art", "type", "enum", options=model.PROCESS_TYPES, default="Prozess"),
         Col("Übergeordnet", "parentId", "ref", target="processes", default=None),
         Col("Beschreibung", "description"),
         Col("Capabilities", "capabilityIds", "refs", target="capabilities", default=[]),
-    ], hint="Geschäftsprozesse, Wertströme und Customer Journeys."),
+    ], hint="Geschäftsprozesse in bis zu 3 Ebenen ('Übergeordnet' = Name des Prozesses eine Ebene höher; 'Ebene' "
+            "wird berechnet). Capabilities mit ';' trennen – eine Capability darf in mehreren Prozessen vorkommen."),
     Sheet("Organisationen", "organizations", [
         Col("Name", "name", required=True),
         Col("Art", "type", "enum", options=model.ORGANIZATION_TYPES, default="Abteilung"),
@@ -190,12 +207,13 @@ COMMON_COLS = [
     Col("Verantwortlich", "responsible"),
     Col("Rechenschaftspflichtig", "accountable"),
     Col("Tags", "tags", "list", default=[]),
+    Col("Bemerkungen", "notes"),
 ]
 for _sheet in SHEETS:
     _sheet.cols.extend(COMMON_COLS)
 
 ZIELBILD_SHEET = "Zielbilder"
-ZIELBILD_COLS = ["Zielbild", "Zieldatum", "Capability", "Applikation", "Notiz"]
+ZIELBILD_COLS = ["Zielbild", "Zieldatum", "Beschreibung", "Capability", "Applikation", "Notiz"]
 
 HEADER_FILL = PatternFill("solid", fgColor="1F3A5F")
 HEADER_FONT = Font(bold=True, color="FFFFFF")
@@ -224,18 +242,20 @@ def _style_header(ws, ncols: int) -> None:
     ws.freeze_panes = "A2"
 
 
-def build_workbook(data: dict | None) -> bytes:
-    """Excel file with all data; with data=None an empty template."""
+def build_workbook(data: dict | None, only: list[str] | None = None) -> bytes:
+    """Excel file with all data; with data=None an empty template. With only=[collection, ...] just those sheets
+    (e.g. only=["processes"] for the separate process file); references to other areas stay names."""
     data = data or {k: [] for k in model.COLLECTIONS}
+    sheets = _sheets(only)
     wb = Workbook()
     info = wb.active
     info.title = "Anleitung"
-    _write_instructions(info)
+    _write_instructions(info, sheets, zielbilder=only is None)
 
     lists = wb.create_sheet("Listen")
     enum_ranges: dict[tuple, str] = {}
     col_idx = 1
-    for sheet in SHEETS:
+    for sheet in sheets:
         for col in sheet.cols:
             if col.kind == "enum":
                 key = tuple(col.options)
@@ -249,7 +269,7 @@ def build_workbook(data: dict | None) -> bytes:
                 col_idx += 1
     lists.sheet_state = "hidden"
 
-    for sheet in SHEETS:
+    for sheet in sheets:
         ws = wb.create_sheet(sheet.title)
         headers = (["ID"] if sheet.has_id else []) + [c.header for c in sheet.cols]
         ws.append(headers)
@@ -262,11 +282,18 @@ def build_workbook(data: dict | None) -> bytes:
                 letter = get_column_letter(col_no)
                 dv.add(f"{letter}2:{letter}{MAX_ROWS}")
                 ws.add_data_validation(dv)
-        for item in data.get(sheet.collection, []):
+        items = data.get(sheet.collection, [])
+        depth = {}
+        if sheet.collection == "processes":
+            items = _tree_order(items)
+            depth = _depths(items)
+        for item in items:
             row = [item.get("id", "")] if sheet.has_id else []
             for col in sheet.cols:
                 value = _get(item, col.key)
-                if col.kind == "ref" or (sheet.collection == "riskFindings" and col.key == "targetId"):
+                if col.kind == "level":
+                    value = depth.get(item.get("id"), "")
+                elif col.kind == "ref" or (sheet.collection == "riskFindings" and col.key == "targetId"):
                     target = col.target
                     if col.key == "targetId":
                         target = "components" if item.get("targetType") == "component" else "applications"
@@ -281,11 +308,18 @@ def build_workbook(data: dict | None) -> bytes:
                 row.append(value if value is not None else "")
             ws.append(row)
             for c in range(1, len(row) + 1):
-                if isinstance(ws.cell(row=ws.max_row, column=c).value, dt.date):
-                    ws.cell(row=ws.max_row, column=c).number_format = "DD.MM.YYYY"
+                cell = ws.cell(row=ws.max_row, column=c)
+                if isinstance(cell.value, dt.date):
+                    cell.number_format = "DD.MM.YYYY"
+                _as_text(cell)
         if sheet.has_id:
             ws.column_dimensions["A"].hidden = False
             ws.column_dimensions["A"].width = 12
+
+    if only is not None:
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
 
     ws = wb.create_sheet(ZIELBILD_SHEET)
     ws.append(ZIELBILD_COLS)
@@ -295,11 +329,16 @@ def build_workbook(data: dict | None) -> bytes:
     for z in data.get("zielbilder", []):
         target = _to_date(z.get("targetDate", "")) or z.get("targetDate", "")
         entries = z.get("entries") or []
+        desc = z.get("description", "")
         if not entries:
-            ws.append([z.get("name", ""), target, "", "", ""])
+            ws.append([z.get("name", ""), target, desc, "", "", ""])
         for e in entries:
-            ws.append([z.get("name", ""), target, caps.get(e.get("capabilityId"), ""),
+            ws.append([z.get("name", ""), target, desc, caps.get(e.get("capabilityId"), ""),
                        apps.get(e.get("applicationId"), ""), e.get("note", "")])
+            for c in range(1, len(ZIELBILD_COLS) + 1):
+                _as_text(ws.cell(row=ws.max_row, column=c))
+        if not entries:
+            _as_text(ws.cell(row=ws.max_row, column=1))
         for r in range(2, ws.max_row + 1):
             if isinstance(ws.cell(row=r, column=2).value, dt.date):
                 ws.cell(row=r, column=2).number_format = "DD.MM.YYYY"
@@ -309,9 +348,60 @@ def build_workbook(data: dict | None) -> bytes:
     return buf.getvalue()
 
 
-def _write_instructions(ws) -> None:
+def _as_text(cell) -> None:
+    """Text that starts with '=' would become an Excel formula (formula injection): always store it as text."""
+    if cell.data_type == "f" and isinstance(cell.value, str):
+        cell.data_type = "s"
+
+
+def _sheets(only: list[str] | None) -> list[Sheet]:
+    return SHEETS if only is None else [s for s in SHEETS if s.collection in only]
+
+
+def _parents(items: list[dict]) -> dict:
+    return {i["id"]: i.get("parentId") for i in items if isinstance(i, dict) and i.get("id")}
+
+
+def _depths(items: list[dict]) -> dict[str, int]:
+    """Ebene je Objekt (1 = oberste); bei Kreisen wird abgebrochen."""
+    parents = _parents(items)
+    out = {}
+    for start in parents:
+        depth, cur, seen = 1, parents.get(start), {start}
+        while cur and cur in parents and cur not in seen:
+            seen.add(cur)
+            depth += 1
+            cur = parents.get(cur)
+        out[start] = depth
+    return out
+
+
+def _tree_order(items: list[dict]) -> list[dict]:
+    """Eltern vor ihren Kindern, Geschwister in der bisherigen Reihenfolge."""
+    ids = {i["id"] for i in items}
+    children: dict = {}
+    for i in items:
+        parent = i.get("parentId") if i.get("parentId") in ids else None
+        children.setdefault(parent, []).append(i)
+    out, done = [], set()
+
+    def walk(parent):
+        for c in children.get(parent, []):
+            if c["id"] not in done:
+                done.add(c["id"])
+                out.append(c)
+                walk(c["id"])
+
+    walk(None)
+    out.extend(i for i in items if i["id"] not in done)  # Kreise: trotzdem ausgeben
+    return out
+
+
+def _write_instructions(ws, sheets: list[Sheet] | None = None, zielbilder: bool = True) -> None:
+    sheets = SHEETS if sheets is None else sheets
+    partial = not zielbilder
     lines = [
-        ("MythenApp – Excel-Import", True),
+        ("MythenApp – Excel-Import" + (" (nur " + ", ".join(s.title for s in sheets) + ")" if partial else ""), True),
         ("", False),
         ("So geht's:", True),
         ("1. Jedes Blatt entspricht einem Bereich der App (Applikationen, Capabilities, Projekte, ...).", False),
@@ -321,14 +411,23 @@ def _write_instructions(ws) -> None:
         ("5. Spalte ID: leer lassen für neue Einträge; bei exportierten Daten unverändert lassen.", False),
         ("6. Datum als Excel-Datum oder TT.MM.JJJJ.", False),
         ("7. Beim Hochladen prüft die App zuerst alles und zeigt Fehler mit Blatt und Zeile.", False),
-        ("8. Übernehmen ersetzt ALLE Daten der App. Der vorherige Stand bleibt im Verlauf und kann", False),
-        ("   von einem Admin wiederhergestellt werden.", False),
-        ("", False),
-        ("Blätter:", True),
     ]
-    for sheet in SHEETS:
+    if partial:
+        lines += [
+            ("8. Übernehmen ersetzt NUR " + ", ".join(s.title for s in sheets) + "; alle anderen Daten bleiben.", False),
+            ("   Verweise auf andere Bereiche (z. B. Capabilities) müssen dort schon existieren.", False),
+            ("   Der vorherige Stand bleibt im Verlauf und kann von einem Admin wiederhergestellt werden.", False),
+        ]
+    else:
+        lines += [
+            ("8. Übernehmen ersetzt ALLE Daten der App. Der vorherige Stand bleibt im Verlauf und kann", False),
+            ("   von einem Admin wiederhergestellt werden.", False),
+        ]
+    lines += [("", False), ("Blätter:", True)]
+    for sheet in sheets:
         lines.append((f"• {sheet.title}: {sheet.hint}" if sheet.hint else f"• {sheet.title}", False))
-    lines.append((f"• {ZIELBILD_SHEET}: eine Zeile je Zuordnung Capability → Applikation.", False))
+    if zielbilder:
+        lines.append((f"• {ZIELBILD_SHEET}: eine Zeile je Zuordnung Capability → Applikation.", False))
     for i, (text, bold) in enumerate(lines, start=1):
         cell = ws.cell(row=i, column=1, value=text)
         if bold:
@@ -394,8 +493,12 @@ def _read_rows(ws, result: ImportResult, title: str):
     return index, out
 
 
-def parse_workbook(content: bytes) -> ImportResult:
+def parse_workbook(content: bytes, only: list[str] | None = None, base: dict | None = None) -> ImportResult:
+    """Reads an Excel file. With only=[collection, ...] just those sheets are read and replace these areas in
+    `base` (the current data); names in other areas are resolved against `base`, which otherwise stays as it is."""
     result = ImportResult()
+    sheets = _sheets(only)
+    partial = only is not None
     try:
         wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
     except Exception:
@@ -406,8 +509,14 @@ def parse_workbook(content: bytes) -> ImportResult:
     pending = []  # (sheet, item, row_no, raw refs)
     name_maps: dict[str, dict[str, str]] = {}
     seen_ids: set[str] = set()
+    if partial:
+        base = model.normalize(copy.deepcopy(base or model.empty_dataset()))
+        for s in SHEETS:
+            if s.collection not in only:
+                name_maps[s.collection] = {str(i.get(s.name_key, "")).strip().lower(): i["id"]
+                                           for i in base.get(s.collection, []) if isinstance(i, dict) and i.get("id")}
 
-    for sheet in SHEETS:
+    for sheet in sheets:
         data[sheet.collection] = []
         if sheet.title not in wb.sheetnames:
             result.warnings.append(f"Blatt '{sheet.title}' fehlt – {sheet.title} werden geleert.")
@@ -417,7 +526,7 @@ def parse_workbook(content: bytes) -> ImportResult:
         if missing:
             result.error(f"{sheet.title}: Spalte(n) fehlen: {', '.join(missing)}.")
             continue
-        unknown_cols = [c.header for c in sheet.cols if c.header.lower() not in index]
+        unknown_cols = [c.header for c in sheet.cols if c.header.lower() not in index and c.kind != "level"]
         if unknown_cols:
             result.warnings.append(f"{sheet.title}: Spalten nicht vorhanden, Standardwerte: {', '.join(unknown_cols)}.")
         names: dict[str, str] = {}
@@ -479,6 +588,8 @@ def parse_workbook(content: bytes) -> ImportResult:
                         value = match or col.default
                     else:
                         value = col.default
+                elif col.kind == "level":
+                    continue  # wird aus 'Übergeordnet' berechnet
                 elif col.kind == "list":
                     value = []
                     for part in REF_SEP.split(text):
@@ -542,6 +653,20 @@ def parse_workbook(content: bytes) -> ImportResult:
         if iface.get("providerApplicationId") and iface.get("providerApplicationId") == iface.get("consumerApplicationId"):
             result.error(f"Schnittstellen: '{iface['name']}' verbindet eine Applikation mit sich selbst.")
 
+    _check_levels(data, result)
+
+    if partial:
+        merged = base
+        for key in only:
+            merged[key] = data[key]
+        _drop_dangling(merged, only)
+        merged["version"] = model.DATA_VERSION
+        for key in only:
+            result.counts[key] = len(merged[key])
+        if not result.errors:
+            result.data = merged
+        return result
+
     data["zielbilder"] = _parse_zielbilder(wb, name_maps, result)
 
     for key in model.COLLECTIONS:
@@ -560,6 +685,38 @@ def parse_workbook(content: bytes) -> ImportResult:
     if not result.errors:
         result.data = data
     return result
+
+
+def _check_levels(data: dict, result: ImportResult) -> None:
+    """Geschäftsprozesse haben höchstens MAX_PROCESS_LEVELS Ebenen."""
+    procs = data.get("processes", [])
+    names = {p["id"]: p.get("name", "") for p in procs}
+    for pid, depth in _depths(procs).items():
+        if depth > model.MAX_PROCESS_LEVELS:
+            result.error(f"Prozesse: '{names.get(pid)}' liegt auf Ebene {depth}; erlaubt sind höchstens "
+                         f"{model.MAX_PROCESS_LEVELS} Ebenen.")
+
+
+def _drop_dangling(data: dict, replaced: list[str]) -> None:
+    """Nach einem Teil-Import: Verweise aus anderen Bereichen auf nicht mehr vorhandene Objekte entfernen."""
+    for coll in replaced:
+        ids = {i["id"] for i in data.get(coll, [])}
+        for sheet in SHEETS:
+            for col in sheet.cols:
+                if col.target != coll or sheet.collection in replaced:
+                    continue
+                for item in data.get(sheet.collection, []):
+                    value = item.get(col.key)
+                    if col.kind == "refs" and isinstance(value, list):
+                        item[col.key] = [v for v in value if v in ids]
+                    elif col.kind == "ref" and value and value not in ids:
+                        item[col.key] = None
+    if "capabilities" in replaced or "applications" in replaced:
+        caps = {c["id"] for c in data.get("capabilities", [])}
+        apps = {a["id"] for a in data.get("applications", [])}
+        for z in data.get("zielbilder", []):
+            z["entries"] = [e for e in z.get("entries", []) if e.get("capabilityId") in caps
+                            and (not e.get("applicationId") or e.get("applicationId") in apps)]
 
 
 def keep_comments(old: dict, new: dict) -> None:
@@ -608,8 +765,10 @@ def _parse_zielbilder(wb, name_maps, result: ImportResult) -> list[dict]:
             continue
         z = out.get(name.lower())
         if z is None:
-            z = {"id": model.uid(), "name": name, "targetDate": "", "entries": []}
+            z = {"id": model.uid(), "name": name, "targetDate": "", "description": "", "entries": []}
             out[name.lower()] = z
+        if _clean(cell("Beschreibung")) and not z["description"]:
+            z["description"] = _clean(cell("Beschreibung"))
         raw_date = cell("Zieldatum")
         if _clean(raw_date):
             d = _to_date(raw_date)

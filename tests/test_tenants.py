@@ -120,6 +120,21 @@ def test_sample_loads_every_collection_and_value(clients):
     assert {d["name"] for d in data["domains"]} == {"Market", "Grid", "Corporate", "IT"}
     assert all(s["domainId"] in ids["domains"] for s in data["segments"])
     assert {s["domainId"] for s in data["segments"]} == ids["domains"]
+    # Zusatzattribute (Prüfung 10.12.2026)
+    assert all(c["maturity"] and c["strategicImportance"] for c in data["capabilities"])
+    assert {c["strategicImportance"] for c in data["capabilities"]} == set(model.CRITICALITY_LEVELS)
+    assert {c["licenseModel"] for c in data["components"]} == set(model.LICENSE_MODELS)
+    assert all(c["version"] for c in data["components"])
+    assert all(v["contactPerson"] and v["website"] for v in data["vendors"])
+    assert all(p["projectManager"] for p in data["projects"]) and any(p["progress"] for p in data["projects"])
+    assert {e["status"] for e in data["epics"]} == set(model.PROJECT_STATUSES)
+    assert {r["probability"] for r in data["riskFindings"]} == set(model.CRITICALITY_LEVELS)
+    assert all(r["mitigation"] and r["dueDate"] for r in data["riskFindings"])
+    assert all(s["description"] for s in data["segments"]) and all(z["description"] for z in data["zielbilder"])
+    assert all(a["url"].startswith("https://") for a in apps)
+    for key in model.COLLECTIONS:
+        if key != "zielbilder":
+            assert any(x.get("notes") for x in data[key]), key
 
 
 def test_old_dataset_gets_new_lists(clients):

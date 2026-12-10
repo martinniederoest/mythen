@@ -32,6 +32,7 @@ INTERFACE_FREQUENCIES = ["Echtzeit", "Stündlich", "Täglich", "Wöchentlich", "
 INTERFACE_TECHNOLOGIES = ["REST", "SOAP", "Messaging", "Datei", "Datenbank", "Andere"]
 TECH_RESOLUTIONS = ["Standard", "Zulässig", "Auslaufend", "Verboten"]
 YES_NO = ["Nein", "Ja"]
+LICENSE_MODELS = ["Open Source", "Kauflizenz", "Abonnement", "Eigenentwicklung"]
 
 DEFAULT_SEGMENT_NAMES = [
     "System Operations", "Operational Planning & Optimization", "Market Operations", "Data & Development",
@@ -48,6 +49,8 @@ SEGMENT_DOMAIN = {
     "System Operations": "Grid", "Operational Planning & Optimization": "Grid", "Market Operations": "Market",
     "Data & Development": "IT", "Corporate Services": "Corporate",
 }
+
+MAX_PROCESS_LEVELS = 3  # Geschäftsprozesse: Ebene 1 bis 3
 
 MAX_DATASET_BYTES = 20 * 1024 * 1024
 
