@@ -69,3 +69,7 @@ Tests: `python -m pytest -q` (nach `pip install -r requirements.txt -r requireme
 Beim Start bringt die App ältere Datenbanken selbst auf den neuen Stand (`PRAGMA user_version`). Aus der Version ohne
 Mandanten wird der Mandant **Standard** mit allen bisherigen Daten, Benutzern und dem Verlauf; bisherige Admins werden
 Systemadmins. Der Mandant **Muster AG** kommt einmalig dazu und darf gelöscht werden.
+
+**Benutzerkonten werden nie gelöscht** (Entscheid 10.12.2026): Wer aus einem Mandanten entfernt wird oder dessen
+Mandant gelöscht wird, behält sein Konto (unter *Alle Konten*, ohne Mandant). Nicht mehr benötigte Konten sperrt man.
+Updates, Musterdaten und Excel-Import ändern die Konten nicht; `tests/test_accounts_kept.py` prüft das.

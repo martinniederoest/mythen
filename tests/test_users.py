@@ -21,7 +21,7 @@ def test_tenant_admin_lifecycle(clients):
     assert admin.post(f"/api/t/{a}/users", json={"username": "bad name", "role": "editor"}).status_code == 422
     assert admin.post(f"/api/t/{a}/users", json={"username": "bob", "role": "chef"}).status_code == 422
     listing = admin.get(f"/api/t/{a}/users").json()
-    assert {u["username"] for u in listing} == {"admin", "editor", "viewer", "anna"}
+    assert {u["username"] for u in listing if not u.get("systemAdminOnly")} == {"admin", "editor", "viewer", "anna"}
 
     anna = client_for(main, "anna", created["oneTimePassword"])
     assert anna.get("/api/me").json()["tenants"][0]["role"] == "editor"
@@ -35,7 +35,8 @@ def test_tenant_admin_lifecycle(clients):
     assert admin.delete(f"/api/t/{a}/users/{created['id']}").status_code == 200
     assert admin.delete(f"/api/t/{a}/users/{created['id']}").status_code == 404
     assert admin.patch(f"/api/t/{a}/users/9999", json={"active": True}).status_code == 404
-    assert "anna" not in {u["username"] for u in clients["root"].get("/api/admin/users").json()}
+    anna_acc = next(u for u in clients["root"].get("/api/admin/users").json() if u["username"] == "anna")
+    assert anna_acc["tenants"] == []  # removed from the tenant, but the account itself stays
 
 
 def test_tenant_admin_cannot_touch_other_tenants_users(clients):
@@ -97,13 +98,23 @@ def test_superadmin_accounts(clients):
     me = root.get("/api/me").json()
     assert root.patch(f"/api/admin/users/{me['id']}", json={"isSuperadmin": False}).status_code == 400
     assert root.patch(f"/api/admin/users/{me['id']}", json={"active": False}).status_code == 400
-    assert root.delete(f"/api/admin/users/{me['id']}").status_code == 400
+    assert root.delete(f"/api/admin/users/{me['id']}").status_code == 405  # accounts are never deleted
     r = root.patch(f"/api/admin/users/{editor['id']}", json={"resetPassword": True, "isSuperadmin": True})
     assert r.json()["isSuperadmin"] and r.json()["oneTimePassword"]
     root.patch(f"/api/admin/users/{editor['id']}", json={"isSuperadmin": False, "active": False})
-    assert root.patch(f"/api/admin/users/{new.json()['id']}", json={"isSuperadmin": False}).json() == {"deleted": True}
+    demoted = root.patch(f"/api/admin/users/{new.json()['id']}", json={"isSuperadmin": False}).json()
+    assert demoted["username"] == "chef" and not demoted["isSuperadmin"]  # no tenant left, account stays
+    assert "chef" in {u["username"] for u in root.get("/api/admin/users").json()}
     assert root.patch("/api/admin/users/9999", json={"active": True}).status_code == 404
-    assert root.delete(f"/api/admin/users/{editor['id']}").status_code == 200
-    assert root.delete(f"/api/admin/users/{editor['id']}").status_code == 404
     log = root.get("/api/admin/audit").json()
     assert any(e["action"] == "superadmin_created" for e in log)
+
+
+def test_tenant_user_list_shows_system_admins(clients):
+    admin, a = clients["admin"], clients["A"]
+    users = admin.get(f"/api/t/{a}/users").json()
+    root = next(u for u in users if u["username"] == "root")
+    assert root["systemAdminOnly"] and root["isSuperadmin"] and root["role"] is None
+    assert root["canManageAccount"] is False and "lastLogin" not in root
+    assert admin.patch(f"/api/t/{a}/users/{root['id']}", json={"active": False}).status_code == 404
+    assert admin.delete(f"/api/t/{a}/users/{root['id']}").status_code == 404

@@ -182,7 +182,7 @@ def test_other_tenant_is_invisible(clients):
 
 def test_system_endpoints_only_for_superadmin(clients):
     calls = [("GET", "/api/admin/users", None), ("POST", "/api/admin/users", {"username": "x2", "role": "admin"}),
-             ("PATCH", "/api/admin/users/1", {"active": False}), ("DELETE", "/api/admin/users/1", None),
+             ("PATCH", "/api/admin/users/1", {"active": False}),
              ("GET", "/api/admin/audit", None), ("POST", "/api/tenants", {"name": "Neu"}),
              ("PATCH", f"/api/tenants/{clients['A']}", {"name": "X"}), ("DELETE", f"/api/tenants/{clients['A']}", None)]
     for who in ("admin", "editor", "viewer", "badmin"):

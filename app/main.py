@@ -216,9 +216,7 @@ def delete_tenant(tenant_id: int, user=Depends(auth.require_superadmin)):
         members = [r["user_id"] for r in conn.execute("SELECT user_id FROM memberships WHERE tenant_id = ?",
                                                        (tenant_id,))]
         conn.execute("DELETE FROM tenants WHERE id = ?", (tenant_id,))
-        # Accounts that belonged only to this tenant go with it.
-        for uid in members:
-            _delete_if_orphan(conn, uid)
+        # Accounts are never deleted (decision 10.12.2026): members only lose this tenant and stay under "Alle Konten".
         db.audit(conn, user["username"], "tenant_deleted", row["name"])
     return {"ok": True}
 
@@ -450,13 +448,6 @@ def _check_role(role: str) -> None:
         raise HTTPException(status_code=422, detail="Unbekannte Rolle.")
 
 
-def _delete_if_orphan(conn, user_id: int) -> None:
-    row = conn.execute("SELECT is_superadmin FROM users WHERE id = ?", (user_id,)).fetchone()
-    if row and not row["is_superadmin"] and conn.execute(
-            "SELECT 1 FROM memberships WHERE user_id = ?", (user_id,)).fetchone() is None:
-        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
-
-
 def _can_manage_account(conn, caller, target) -> bool:
     """Password reset and locking act on the whole account. A tenant admin may do that only for accounts that
     belong to no tenant where the caller is not admin - otherwise they could take over access to other tenants."""
@@ -498,7 +489,14 @@ def list_users(access=Depends(auth.require("admin"))):
             "SELECT u.*, m.role AS member_role FROM users u JOIN memberships m ON m.user_id = u.id "
             "WHERE m.tenant_id = ? ORDER BY u.username COLLATE NOCASE", (access.tenant_id,)
         ).fetchall()
-        return [_member_out(r, {"canManageAccount": _can_manage_account(conn, access.user, r)}) for r in rows]
+        out = [_member_out(r, {"canManageAccount": _can_manage_account(conn, access.user, r)}) for r in rows]
+        # System admins see every tenant; list them too, so no account seems to be missing.
+        members = {r["id"] for r in rows}
+        for r in conn.execute("SELECT * FROM users WHERE is_superadmin = 1 ORDER BY username COLLATE NOCASE"):
+            if r["id"] not in members:
+                out.append({"id": r["id"], "username": r["username"], "isSuperadmin": True, "active": bool(r["active"]),
+                            "role": None, "systemAdminOnly": True, "canManageAccount": False})
+        return out
 
 
 @app.post("/api/t/{tenant_id}/users", status_code=201)
@@ -575,7 +573,6 @@ def remove_user(user_id: int, access=Depends(auth.require("admin"))):
                 and not access.user["is_superadmin"]:
             raise HTTPException(status_code=400, detail="Es muss mindestens ein aktiver Admin im Mandanten bleiben.")
         conn.execute("DELETE FROM memberships WHERE user_id = ? AND tenant_id = ?", (user_id, tid))
-        _delete_if_orphan(conn, user_id)
         db.audit(conn, access.username, "user_removed", target["username"], tid)
     return {"ok": True}
 
@@ -641,27 +638,10 @@ def update_account(user_id: int, body: AccountPatch, user=Depends(auth.require_s
                          (auth.hash_password(password), user_id))
             auth.delete_user_sessions(conn, user_id)
             out["oneTimePassword"] = password
-        if body.isSuperadmin is False:
-            _delete_if_orphan(conn, user_id)
         db.audit(conn, user["username"], "account_updated",
                  f"{target['username']}: " + json.dumps(body.model_dump(exclude_none=True)))
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-    if row is None:
-        return {"deleted": True}
     return {**auth.public_user(row), **out}
-
-
-@app.delete("/api/admin/users/{user_id}")
-def delete_account(user_id: int, user=Depends(auth.require_superadmin)):
-    if user_id == user["id"]:
-        raise HTTPException(status_code=400, detail="Das eigene Konto kann nicht gelöscht werden.")
-    with db.tx() as conn:
-        target = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-        if target is None:
-            raise HTTPException(status_code=404, detail="Benutzer nicht gefunden.")
-        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
-        db.audit(conn, user["username"], "user_deleted", target["username"])
-    return {"ok": True}
 
 
 @app.get("/api/admin/audit")

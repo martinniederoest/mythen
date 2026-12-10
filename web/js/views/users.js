@@ -69,6 +69,15 @@ export function createUsersView(me, tenantName) {
       }
       listHost.innerHTML = '';
       const rows = users.map((u) => {
+        if (u.systemAdminOnly) {
+          return el('tr', { class: u.active ? 'system-admin' : 'system-admin inactive' }, [
+            el('td', { text: u.username + (u.id === me.id ? ' (du)' : '') }),
+            el('td', { text: 'Systemadmin' }),
+            el('td', { text: u.active ? 'aktiv' : 'gesperrt' }),
+            el('td', { text: '–' }),
+            el('td', {}, [el('span', { class: 'hint', text: 'Zugriff auf alle Mandanten, verwaltet unter Alle Konten' })])
+          ]);
+        }
         const roleSel = el('select', { 'aria-label': `Rolle von ${u.username}` }, Object.entries(ROLE_LABELS).map(([v, l]) => el('option', { value: v, text: l })));
         roleSel.value = u.role;
         roleSel.addEventListener('change', () => patch(u, { role: roleSel.value }, 'Rolle geändert.'));
@@ -85,7 +94,7 @@ export function createUsersView(me, tenantName) {
             } }),
             isMe || !u.canManageAccount ? null : el('button', { class: 'btn small', text: u.active ? 'Sperren' : 'Entsperren', onclick: () => patch(u, { active: !u.active }) }),
             isMe ? null : el('button', { class: 'btn small danger', text: 'Entfernen', onclick: async () => {
-              if (!confirm(`${u.username} aus diesem Mandanten entfernen? Gehört das Konto zu keinem anderen Mandanten, wird es gelöscht.`)) return;
+              if (!confirm(`${u.username} aus diesem Mandanten entfernen? Das Konto selbst bleibt bestehen (unter Alle Konten) und kann später wieder zugeordnet werden.`)) return;
               try { await api.del(api.t(`users/${u.id}`)); load(); } catch (err) { notify(err.message, 'error'); }
             } })
           ])
