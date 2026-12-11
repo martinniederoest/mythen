@@ -2,7 +2,7 @@ import io
 
 from openpyxl import load_workbook
 
-from app import excel
+from app import excel, model
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -78,7 +78,7 @@ def test_roundtrip_keeps_everything():
     assert result.errors == []
     assert_contains(result.data, demo_dataset())
     assert strip_zielbild_ids(result.data)["zielbilder"] == strip_zielbild_ids(demo_dataset())["zielbilder"]
-    assert result.data["version"] == 3
+    assert result.data["version"] == model.DATA_VERSION == 4
     for key in ("domains", "objectives", "processes", "organizations", "platforms", "interfaces", "dataObjects", "techCategories"):
         assert result.data[key] == []
 

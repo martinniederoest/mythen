@@ -43,6 +43,7 @@ const PAGES = ['/', 'dashboard', 'management-roadmap', 'inventory', 'application
   'projects', 'epics', 'roadmap', 'capability-roadmap', 'zielbild', 'objectives', 'strategy', 'processes', 'organizations', 'usage-matrix',
   'process-map', 'process-matrix', 'time-matrix', 'criticality', 'redundancy', 'portfolio', 'platforms', 'interfaces', 'interface-map', 'data-objects',
   'obsolescence', 'risks', 'dependencies', 'tech-categories', 'alignment', 'costs', 'vendors', 'excel', 'data-quality',
+  'decisions', 'scenarios', 'impact', 'regulatory', 'ai-systems', 'contracts',
   'password', 'users', 'history', 'tenants', 'accounts', 'system-audit'];
 
 let browser;
@@ -333,6 +334,104 @@ try {
     await page.waitForSelector('text=Excel-Daten übernommen.');
     await page.fill('#app .pm-search', 'Zahlung überwachen');
     await page.waitForSelector('#app .pm-hit :text("Zahlung überwachen")');
+  });
+
+  await step('E2E-24 Impact-Analyse: betroffene Systeme, Capabilities ohne Ausweichsystem, Grafik', async () => {
+    await go('applications');
+    await page.click('#app a.fs-link:has-text("GridControl SCADA")');
+    await page.waitForSelector('#app svg.context-diagram');
+    expect(await page.locator('#app svg.context-diagram a').count() >= 4, 'Kontextdiagramm leer');
+    await page.click('#app a:has-text("Impact-Analyse")');
+    await page.waitForSelector('#app .impact-graphic');
+    const t = await page.locator('#app').innerText();
+    expect(t.includes('DataLake') && t.includes('MaintainIt'), 'Bezüger fehlen');
+    expect(t.includes('kein Ausweichsystem') || t.includes('Ausweichsysteme'), 'Capabilities fehlen');
+    await page.uncheck('#impactTransitive');
+    await page.waitForSelector('#app .impact-col');
+  });
+
+  await step('E2E-25 Datenqualität: Bestätigen, Score je Domain und Person, Pflichtfelder je Typ', async () => {
+    await go('applications');
+    await page.click('#app a.fs-link:has-text("ForecastPro")');
+    await page.click('#app button:has-text("Angaben bestätigen")');
+    await saved();
+    await page.waitForSelector('#app .fresh-ok:has-text("von martin")');
+    await go('data-quality');
+    await page.waitForSelector('#myOpenItems');
+    await page.waitForSelector('#app table.dq-domains td:has-text("Grid")');
+    await page.waitForSelector('#app table.dq-people td:has-text("Anna Keller")');
+    await page.click('#requiredFields summary');
+    await page.selectOption('#reqType', 'aiSystems');
+    for (const box of await page.locator('#requiredFields input[type=checkbox]').all()) await box.uncheck();
+    await page.check('#requiredFields input[value=name]');
+    await page.click('#requiredFields button:has-text("Speichern")');
+    await saved();
+    await page.waitForSelector('#app table.dq-types tr:has-text("KI-Register") td.small:text-is("Name")');
+    await page.reload();
+    await page.waitForSelector('#app table.dq-types tr:has-text("KI-Register") td.small:text-is("Name")');
+  });
+
+  await step('E2E-26 Architekturentscheid mit fortlaufender Nummer, KI-Register', async () => {
+    await go('decisions');
+    await page.click('#app button:has-text("+ Architekturentscheid")');
+    await page.fill('#f-name', 'E2E Entscheid');
+    await page.click('#app form button[type=submit]');
+    await saved();
+    await page.waitForSelector('#app tr:has-text("E2E Entscheid") .badge:has-text("ADR-7")');
+    await go('ai-systems');
+    await page.waitForSelector('#app a.fs-link:has-text("Lastprognose-Modell")');
+  });
+
+  await step('E2E-27 Verträge & Fristen und Regulatorik Energie', async () => {
+    await go('contracts');
+    await page.waitForSelector('#contractCalendar .cal-month');
+    await page.waitForSelector('#app table.contracts-table td:has-text("GridControl SCADA")');
+    await page.waitForSelector('#app table.cap-costs td:has-text("Netzführung")');
+    await go('regulatory');
+    await page.waitForSelector('#app table.critical-systems td:has-text("GridControl SCADA")');
+    await page.waitForSelector('#app table.reg-gaps tr:has-text("GridControl NextGen") td:has-text("Notfall-Kontakt")');
+  });
+
+  await step('E2E-28 Szenario anlegen, bearbeiten, vergleichen, übernehmen', async () => {
+    await go('scenarios');
+    await page.fill('#scenarioName', 'E2E Szenario');
+    await page.click('#app form button[type=submit]');
+    await page.waitForSelector('#app .scenario-list td:has-text("E2E Szenario")');
+    await page.click('#app .scenario-list tr:has-text("E2E Szenario") button:has-text("Bearbeiten")');
+    await page.waitForSelector('#scenarioBanner');
+    await go('domains');
+    await page.waitForSelector('#scenarioBanner');
+    await page.click('#app button:has-text("+ Domain")');
+    await page.fill('#f-name', 'E2E Szenario-Domain');
+    await page.click('#app form button[type=submit]');
+    await saved();
+    await page.click('#scenarioBanner button:has-text("Zurück zum Ist")');
+    await page.waitForSelector('#app .scenario-mode:has-text("im Ist")');
+    expect(!(await page.locator('#scenarioBanner').count()), 'Banner im Ist');
+    await go('domains');
+    expect(!(await page.locator('#app a.fs-link:has-text("E2E Szenario-Domain")').count()), 'Szenario-Änderung im Ist');
+    await go('scenarios');
+    await page.click('#app .scenario-list tr:has-text("E2E Szenario") button:has-text("Mit Ist vergleichen")');
+    await page.waitForSelector('#scenarioCompare td.added');
+    await page.click('#app .scenario-list tr:has-text("E2E Szenario") button:has-text("Übernehmen")');
+    await page.waitForSelector('#app .scenario-list tr:has-text("E2E Szenario") td:text-is("übernommen")');
+    await go('domains');
+    await page.waitForSelector('#app a.fs-link:has-text("E2E Szenario-Domain")');
+  });
+
+  await step('E2E-29 ArchiMate-Export und Referenzmodell Energie', async () => {
+    await go('excel');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#archimateBtn')]);
+    expect(dl.suggestedFilename().endsWith('-archimate.xml'), 'Dateiname');
+    await page.click('#addReference');
+    await page.waitForSelector('text=Capabilities ergänzt.');
+    await go('capabilities');
+    await page.waitForSelector('#app :text("Meldewesen Cybervorfälle")');
+    await go('tenants');
+    await page.fill('#app form input[type=text]', 'E2E Energie');
+    await page.selectOption('#tenantStart', 'energie');
+    await page.click('#app form button[type=submit]');
+    await page.waitForSelector('#app td:has-text("E2E Energie")');
   });
 
   let viewerPw;

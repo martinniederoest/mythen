@@ -144,6 +144,10 @@ def _tenant_calls(t, hid=1, uid=1):
         ("POST", f"/api/t/{t}/users", {"username": "neuling", "role": "viewer"}, "admin"),
         ("PATCH", f"/api/t/{t}/users/{uid}", {"role": "viewer"}, "admin"),
         ("DELETE", f"/api/t/{t}/users/{uid}", None, "admin"),
+        ("GET", f"/api/t/{t}/archimate", None, "viewer"),
+        ("POST", f"/api/t/{t}/reference/energie", None, "editor"),
+        ("GET", f"/api/t/{t}/scenarios", None, "viewer"),
+        ("POST", f"/api/t/{t}/scenarios", {"name": "Szenario Test"}, "editor"),
     ]
 
 

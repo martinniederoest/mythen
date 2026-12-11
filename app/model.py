@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import uuid
 
-DATA_VERSION = 3
+DATA_VERSION = 4
 
 V1_COLLECTIONS = [
     "capabilities", "applications", "projects", "zielbilder", "components",
@@ -13,7 +13,9 @@ V1_COLLECTIONS = [
 V2_COLLECTIONS = ["objectives", "processes", "organizations", "platforms", "interfaces", "dataObjects", "techCategories"]
 # seit Datenversion 3: Domains über den Segmenten
 V3_COLLECTIONS = ["domains"]
-COLLECTIONS = V1_COLLECTIONS + V2_COLLECTIONS + V3_COLLECTIONS
+# seit Datenversion 4 (Marktanalyse 11.12.2026): Architekturentscheide und KI-Register
+V4_COLLECTIONS = ["decisions", "aiSystems"]
+COLLECTIONS = V1_COLLECTIONS + V2_COLLECTIONS + V3_COLLECTIONS + V4_COLLECTIONS
 
 LIFECYCLE_STATUSES = ["Plan", "Active", "PhaseOut", "Retired"]
 PROJECT_STATUSES = ["Planned", "Active", "Done"]
@@ -33,6 +35,12 @@ INTERFACE_TECHNOLOGIES = ["REST", "SOAP", "Messaging", "Datei", "Datenbank", "An
 TECH_RESOLUTIONS = ["Standard", "Zulässig", "Auslaufend", "Verboten"]
 YES_NO = ["Nein", "Ja"]
 LICENSE_MODELS = ["Open Source", "Kauflizenz", "Abonnement", "Eigenentwicklung"]
+ADR_STATUSES = ["Vorgeschlagen", "Akzeptiert", "Abgelehnt", "Ersetzt", "Veraltet"]
+AI_AUTONOMY = ["Assistenz", "Teilautonom", "Autonom"]
+AI_ACT_CLASSES = ["Unzulässig", "Hochrisiko", "Begrenztes Risiko", "Minimales Risiko", "Nicht anwendbar"]
+PROTECTION_NEEDS = ["Normal", "Hoch", "Sehr hoch"]
+ICT_LEVELS = ["A", "B", "C"]
+SYSTEM_TYPES = ["IT", "OT"]
 
 DEFAULT_SEGMENT_NAMES = [
     "System Operations", "Operational Planning & Optimization", "Market Operations", "Data & Development",
@@ -78,7 +86,7 @@ def default_domains_and_segments() -> tuple[list[dict], list[dict]]:
 def normalize(data: dict) -> dict:
     """Fills collections that older datasets (version 1) do not have yet, so every client sees all lists."""
     if isinstance(data, dict):
-        for key in V2_COLLECTIONS + V3_COLLECTIONS:
+        for key in V2_COLLECTIONS + V3_COLLECTIONS + V4_COLLECTIONS:
             if key not in data:
                 data[key] = []
     return data

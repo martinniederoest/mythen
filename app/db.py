@@ -74,6 +74,22 @@ CREATE TABLE IF NOT EXISTS audit (
     detail TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_audit_tenant ON audit (tenant_id, id);
+CREATE TABLE IF NOT EXISTS scenarios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    data TEXT NOT NULL,
+    base_data TEXT NOT NULL,
+    base_version INTEGER NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'offen',
+    created_at REAL NOT NULL,
+    created_by TEXT,
+    updated_at REAL NOT NULL,
+    updated_by TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_scenarios_tenant ON scenarios (tenant_id, id);
 """
 
 MUSTER_TENANT = "Muster AG"

@@ -300,41 +300,6 @@ export function renderPortfolio(container) {
   draw();
 }
 
-// ---------------------------------------------------------------- Datenqualität
-export function renderDataQuality(container) {
-  const w = view('Datenqualität', 'Vollständigkeit je Bereich und die Objekte mit den meisten Lücken. Verantwortliche zählen mit – wie Subscriptions und Completion in LeanIX.');
-  const rows = FACT_SHEETS.map((sheet) => {
-    const items = store.list(sheet.collection);
-    const scores = items.map((i) => completeness(i, sheet).score);
-    const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
-    const noOwner = items.filter((i) => !i.responsible).length;
-    return { sheet, count: items.length, avg, noOwner };
-  });
-  w.appendChild(el('table', { class: 'data-table' }, [
-    el('thead', {}, [el('tr', {}, ['Bereich', 'Anzahl', 'Ø Vollständigkeit', 'Ohne Verantwortliche', ''].map((h) => el('th', { text: h })))]),
-    el('tbody', {}, rows.map((r) => el('tr', {}, [
-      el('td', {}, [el('a', { href: `#${r.sheet.route}`, text: r.sheet.plural })]),
-      el('td', { text: String(r.count) }),
-      el('td', {}, [r.avg === null ? '–' : scoreBar(r.avg)]),
-      el('td', { text: String(r.noOwner) }),
-      el('td', {}, [el('a', { href: `#/inventory?type=${r.sheet.collection}`, text: 'im Inventar' })])
-    ])))
-  ]));
-  const worst = FACT_SHEETS.flatMap((sheet) => store.list(sheet.collection).map((item) => ({ sheet, item, c: completeness(item, sheet) })))
-    .filter((x) => x.c.score < 100).sort((a, b) => a.c.score - b.c.score).slice(0, 30);
-  w.appendChild(el('h3', { text: 'Grösste Lücken' }));
-  w.appendChild(el('table', { class: 'data-table' }, [
-    el('thead', {}, [el('tr', {}, ['Objekt', 'Typ', 'Vollständigkeit', 'Fehlt'].map((h) => el('th', { text: h })))]),
-    el('tbody', {}, worst.map((x) => el('tr', {}, [
-      el('td', {}, [itemLink(x.sheet.collection, x.item)]),
-      el('td', { text: x.sheet.label }),
-      el('td', {}, [scoreBar(x.c.score)]),
-      el('td', { text: x.c.missing.join(', ') })
-    ])))
-  ]));
-  container.appendChild(w);
-}
-
 // ---------------------------------------------------------------- Nutzungs-Matrix
 export function renderUsageMatrix(container) {
   const w = view('Nutzungs-Matrix', 'Welche Applikation unterstützt welchen Prozess bzw. wird von welcher Organisation genutzt.');

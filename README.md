@@ -42,6 +42,30 @@ localStorage). Neu:
   ihren Lifecycle-Phasen (Plan, Aktiv, Phase-out, End of Life aus den Lifecycle-Daten der Applikationen); filterbar
   nach Ebene L0–L3 und Teilbaum, optional mit Systemen der Unter-Capabilities, dem geplanten Ausbau der Capability
   (Ausbau ab/bis, Zielreifegrad, Roadmap-Status, auch in Excel) und den Projekten.
+- **Marktanalyse-Vorschläge (Datenversion 4, 11.12.2026):**
+  - *Impact-Analyse* (Technologie & Risiko): System wählen → betroffene Systeme über Schnittstellen (mehrstufig),
+    Datenobjekte, Capabilities (mit Hinweis «kein Ausweichsystem»), Prozesse, Organisationen, Projekte, KI-Systeme
+    und Architekturentscheide, als Liste und Spalten-Grafik. Jeder Applikations-Steckbrief hat ein
+    *Kontextdiagramm* (liefernde/beziehende Systeme, Capabilities, Plattform, Komponenten).
+  - *Datenqualität & Aktualität:* «Angaben bestätigen» im Steckbrief (bestätigt am/von, nach 12 Monaten veraltet),
+    Score je Bereich, Domain und verantwortlicher Person, «Meine offenen Punkte» (Feld Verantwortlich = Benutzername),
+    Pflichtfelder je Typ für den ganzen Mandanten einstellbar.
+  - *Architekturentscheide (ADR)* mit fester Nummer ADR-1, ADR-2 … (Kontext, Optionen, Entscheid, Konsequenzen,
+    Status, Bezug zu Applikationen, Capabilities, Projekten, «ersetzt durch»), Excel-Blatt «Architekturentscheide».
+  - *KI-Register:* KI-Systeme und Agenten mit Anbieter, Modell, Autonomiegrad, Datenklassifizierung, Risiko,
+    EU-AI-Act-Klasse, Kosten, Applikation und Capabilities; Excel-Blatt «KI-Register».
+  - *Verträge & Fristen* (Kosten): Vertragsende, Kündigungsfrist und Lizenzkosten je Applikation, Kündigungsfrist je
+    Vendor; Kündigungskalender über 24 Monate, Status je Vertrag, Kosten je Capability (anteilig verteilt).
+  - *Regulatorik Energie:* je System IT/OT, Schutzbedarf, Schutzniveau IKT-Minimalstandard (A/B/C), kritische
+    Infrastruktur, RTO/RPO, Notfall-Kontakt; Liste der kritischen Systeme und Lückenliste für die Meldepflicht bei
+    Cyberangriffen.
+  - *Referenzmodell Energie:* Capability-Landkarte für Energieversorger und Netzbetreiber (9 Bereiche L0, L1, L2;
+    eigener Inhalt) als Startinhalt beim Anlegen eines Mandanten oder unter *Excel* in bestehende Daten ergänzen.
+  - *Szenarien* (Kern): Kopie des Ist anlegen, mit allen Ansichten bearbeiten (gelber Hinweis oben), mit dem Ist
+    vergleichen und als Admin übernehmen. Übernehmen überträgt nur die Änderungen des Szenarios; wurde dasselbe Feld
+    im Ist inzwischen anders geändert, zeigt die App die Konflikte und übernimmt erst nach Bestätigung.
+  - *ArchiMate-Export* (Seite *Excel*): Open-Group-Austauschformat mit Elementen, Beziehungen und einer Kontextsicht
+    je Applikation, für Archi (Datei › Importieren › Open Exchange XML Model).
 - **Tests:** [docs/testfaelle.md](docs/testfaelle.md) (Server- und Browser-Tests), Pen-Test:
   [docs/pentest-2026-12-10.md](docs/pentest-2026-12-10.md).
 
@@ -64,7 +88,8 @@ Tests: `python -m pytest -q` (nach `pip install -r requirements.txt -r requireme
 ## Aufbau
 
 - `app/` – FastAPI-Server: `main.py` (API, Mandanten unter `api/t/<id>/…`), `auth.py` (Konten, Rollen, Sitzungen),
-  `excel.py` (Import/Export), `sample.py` (Musterdaten), `db.py` (Schema und Migration), `cli.py`
+  `excel.py` (Import/Export), `sample.py` (Musterdaten), `db.py` (Schema und Migration), `cli.py`,
+  `scenarios.py` (Vergleich und Drei-Wege-Abgleich), `reference.py` (Referenzmodell Energie), `archimate.py`
 - `web/` – Browser-App (Vanilla JS, ohne Build). `js/store.js` hält die Daten und speichert über `api/data`.
 - `tests/` – API-, Rechte- und Excel-Tests.
 - Docker-Image: `ghcr.io/martinniederoest/mythen`, gebaut von `.github/workflows/ci.yml`.

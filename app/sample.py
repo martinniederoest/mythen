@@ -230,6 +230,7 @@ def sample_dataset() -> dict:
     ]
 
     _add_leanix_extensions(data, caps, apps, comps, vend, projs)
+    _add_market_analysis(data, caps, apps, vend, projs)
     _add_more_attributes(data, caps, apps, comps, vend, projs)
     return data
 
@@ -540,3 +541,111 @@ def _add_more_attributes(data, caps, apps, comps, vend, projs) -> None:
             n += 1
             if note:
                 item["notes"] = note
+
+
+def _add_market_analysis(data, caps, apps, vend, projs) -> None:
+    """Datenversion 4 (Marktanalyse 11.12.2026): Verträge und Fristen, Regulatorik Energie, Bestätigung der Angaben,
+    Architekturentscheide (ADR) und KI-Register."""
+    uid = model.uid
+    # Verträge: Vertragsende, Kündigungsfrist (Monate), Lizenzkosten
+    contracts = {
+        "GridControl SCADA": ("2028-06-30", 12, 350000), "GridControl NextGen": ("2033-06-30", 12, 420000),
+        "SwitchOrder": ("2027-12-31", 6, 40000), "MaintainIt": ("2027-09-30", 6, 85000),
+        "ForecastPro": ("2027-03-31", 3, 60000), "OutagePlanner": ("2027-06-30", 6, 25000),
+        "BalanceHub": ("2028-12-31", 6, 55000), "Reserve Market Gateway": ("2027-12-31", 9, 30000),
+        "Billing Engine": ("2029-06-30", 12, 120000), "FinanceSuite": ("2027-04-30", 3, 140000),
+        "DataLake": ("2028-03-31", 6, 90000), "HR Portal": ("2027-06-30", 6, 20000),
+        "Workforce Cloud": ("2029-10-31", 3, 75000),
+    }
+    for name, (end, months, cost) in contracts.items():
+        apps[name].update({"contractEnd": end, "noticeMonths": months, "licenseCost": cost})
+    for i, v in enumerate(vend.values()):
+        v["noticeMonths"] = [6, 3, 12, 6, 3][i % 5]
+    # Regulatorik: IT/OT, Schutzbedarf, Schutzniveau IKT-Minimalstandard, kritische Infrastruktur, RTO/RPO, Notfall
+    reg = {
+        "GridControl SCADA": ("OT", "Sehr hoch", "C", "Ja", 1, 0.25, "Leitstelle 24/7, +41 00 000 00 01"),
+        "GridControl NextGen": ("OT", "Sehr hoch", "C", "Ja", 1, 0.25, ""),  # Lücke: Notfall-Kontakt fehlt
+        "SwitchOrder": ("OT", "Hoch", "B", "Ja", 4, 1, "Leitstelle 24/7, +41 00 000 00 01"),
+        "Reserve Market Gateway": ("IT", "Sehr hoch", "B", "Ja", 2, None, "Market IT Pikett"),  # Lücke: RPO
+        "ForecastPro": ("IT", "Hoch", "B", "Nein", 8, 4, "Betriebsplanung Pikett"),
+        "OutagePlanner": ("IT", "Hoch", "A", "Nein", 24, 8, "Betriebsplanung Pikett"),
+        "BalanceHub": ("IT", "Hoch", "B", "Nein", 24, 4, "Market IT Pikett"),
+        "MaintainIt": ("IT", "Normal", "A", "Nein", 48, 24, "Servicedesk"),
+        "Billing Engine": ("IT", "Hoch", "A", "Nein", 24, 4, "Servicedesk"),
+        "FinanceSuite": ("IT", "Normal", "A", "Nein", 72, 24, "Servicedesk"),
+        "DataLake": ("IT", "Normal", "A", "Nein", 48, 24, "Data Office"),
+    }
+    for name, (typ, need, level, kritis, rto, rpo, contact) in reg.items():
+        a = apps[name]
+        a.update({"systemType": typ, "protectionNeed": need, "ictLevel": level, "criticalInfrastructure": kritis,
+                  "rtoHours": rto, "emergencyContact": contact})
+        if rpo is not None:
+            a["rpoHours"] = rpo
+    # Bestätigung der Angaben: einige aktuell, einige veraltet, der Rest nie bestätigt
+    people = ["Anna Keller", "Beat Meier", "Claudia Frei"]
+    for i, a in enumerate(data["applications"]):
+        if i % 3 == 0:
+            a["confirmedAt"], a["confirmedBy"] = "2026-11-15", people[i % 3]
+        elif i % 3 == 1:
+            a["confirmedAt"], a["confirmedBy"] = "2025-05-20", people[i % 3]
+    for i, c in enumerate(data["capabilities"][:6]):
+        c["confirmedAt"], c["confirmedBy"] = "2026-10-01", people[i % 3]
+
+    # Architekturentscheide (ADR) – alle Status
+    adr = [
+        ("Leitsystem auf Kubernetes betreiben", "Akzeptiert", "2025-09-15",
+         "Das neue Leitsystem braucht hohe Verfügbarkeit und schnelle Updates.",
+         "1) Virtuelle Maschinen wie bisher  2) Kubernetes on-premise  3) Public Cloud",
+         "Kubernetes on-premise im eigenen Rechenzentrum (OT-Zone), keine Public Cloud für Netzführung.",
+         "Betriebsteam braucht Kubernetes-Know-how; Kosten für Schulung eingeplant.",
+         ["GridControl NextGen"], ["Netzführung"], ["Leitsystem-Erneuerung"]),
+        ("PostgreSQL als Standard-Datenbank", "Akzeptiert", "2025-03-01",
+         "Oracle-Lizenzen sind teuer, Oracle 12c ist ausser Support.", "1) Oracle 19c  2) PostgreSQL  3) SQL Server",
+         "PostgreSQL wird Standard; Oracle nur noch auslaufend.", "Migration bestehender Datenbanken bis 2027.",
+         ["MaintainIt", "Billing Engine"], ["Datenplattform"], ["Datenbank-Migration Oracle"]),
+        ("Datenaustausch über Kafka statt IBM MQ", "Vorgeschlagen", "",
+         "IBM MQ 9.1 läuft aus; neue Systeme setzen auf Event-Streaming.", "1) IBM MQ aktualisieren  2) Kafka",
+         "", "", ["Reserve Market Gateway", "DataLake"], ["Regelenergie"], []),
+        ("HR-Lösung selbst entwickeln", "Abgelehnt", "2025-11-10", "Das HR Portal muss abgelöst werden.",
+         "1) Eigenentwicklung  2) SaaS-Lösung", "SaaS-Lösung (Workforce Cloud) statt Eigenentwicklung.",
+         "Abhängigkeit vom SaaS-Anbieter; Exit-Strategie im Vertrag.", ["HR Portal", "Workforce Cloud"], ["Personal"],
+         ["HR in die Cloud"]),
+        ("Oracle 19c als Zwischenschritt", "Ersetzt", "2024-06-01", "Oracle 12c ausser Support.",
+         "Upgrade auf 19c", "Upgrade auf 19c", "", ["GridControl SCADA"], [], []),
+        ("Fakturierung im Altsystem", "Veraltet", "2015-02-01", "Historischer Entscheid.", "", "Legacy Billing",
+         "", ["Legacy Billing"], ["Fakturierung"], []),
+    ]
+    decisions = []
+    for i, (name, status, date, ctx, opts, dec, cons, app_names, cap_names, proj_names) in enumerate(adr, start=1):
+        decisions.append({
+            "id": uid(), "code": f"ADR-{i}", "name": name, "status": status, "decisionDate": date, "context": ctx,
+            "options": opts, "decision": dec, "consequences": cons,
+            "applicationIds": [apps[n]["id"] for n in app_names], "capabilityIds": [caps[n]["id"] for n in cap_names],
+            "projectIds": [projs[n]["id"] for n in proj_names], "supersededById": None,
+            "responsible": people[i % 3],
+        })
+    decisions[4]["supersededById"] = decisions[1]["id"]
+    data["decisions"] = decisions
+
+    # KI-Register – alle Autonomiegrade und EU-AI-Act-Klassen
+    ai = [
+        ("Lastprognose-Modell", "Prognose der Netzlast für den Folgetag.", "Alpen Analytics GmbH", "Gradient Boosting (eigenes Modell)",
+         "Teilautonom", "Intern", "Medium", "Minimales Risiko", "Active", 40000, "ForecastPro", ["Kurzfristprognose"]),
+        ("Servicedesk-Assistent", "Beantwortet interne IT-Fragen und erstellt Tickets.", "Cloudberg Solutions", "Sprachmodell (Cloud)",
+         "Assistenz", "Intern", "Low", "Begrenztes Risiko", "Active", 25000, "DataLake", ["Datenplattform"]),
+        ("Störungsklassifikation", "Ordnet Alarme im Leitsystem automatisch Störungstypen zu.", "Helvetia Grid Software AG",
+         "Klassifikator", "Teilautonom", "Vertraulich", "High", "Hochrisiko", "Plan", 60000, "GridControl NextGen",
+         ["Störungsmanagement"]),
+        ("Bewerbungs-Vorselektion", "Idee: Bewerbungen automatisch vorsortieren.", "Office Partner AG", "Sprachmodell",
+         "Autonom", "Streng vertraulich", "Critical", "Hochrisiko", "Plan", 15000, "Workforce Cloud", ["Personal"]),
+        ("Emotionserkennung Kundenkontakt", "Geprüft und verworfen (unzulässig am Arbeitsplatz).", "Extern", "–",
+         "Autonom", "Streng vertraulich", "Critical", "Unzulässig", "Retired", 0, None, []),
+        ("Code-Assistent", "Unterstützt Entwickler beim Programmieren.", "Extern", "Sprachmodell (Cloud)",
+         "Assistenz", "Öffentlich", "Low", "Nicht anwendbar", "Active", 12000, None, ["Datenplattform"]),
+    ]
+    data["aiSystems"] = [{
+        "id": uid(), "name": n, "description": d, "provider": p, "model": m, "autonomy": au, "dataClassification": dc,
+        "riskLevel": r, "aiActClass": cls, "lifecycleStatus": lc, "annualCost": cost,
+        "applicationId": apps[app]["id"] if app else None, "capabilityIds": [caps[c]["id"] for c in cap_names],
+        "responsible": people[i % 3],
+    } for i, (n, d, p, m, au, dc, r, cls, lc, cost, app, cap_names) in enumerate(ai)]

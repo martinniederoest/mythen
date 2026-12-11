@@ -36,11 +36,24 @@ function renderNav(navContainer) {
   });
 }
 
+let header = null; // optionaler Kopf über jeder Seite (z. B. Hinweis «Szenario»)
+
+function setHeader(fn) {
+  header = fn;
+}
+
 function renderView(appContainer) {
   const path = currentPath();
   appContainer.innerHTML = '';
   window.scrollTo(0, 0);
-  routes[path].renderFn(appContainer);
+  const head = header ? header() : null;
+  if (!head) {
+    routes[path].renderFn(appContainer);
+    return;
+  }
+  const inner = document.createElement('div');
+  appContainer.append(head, inner);
+  routes[path].renderFn(inner);
 }
 
 function start(appContainer, navContainer) {
@@ -52,4 +65,4 @@ function start(appContainer, navContainer) {
   handle();
 }
 
-export const router = { register, start };
+export const router = { register, start, setHeader };

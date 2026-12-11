@@ -878,3 +878,51 @@ a.kpi:hover { border-color: var(--accent); }
 .cap-rm-nodates .roadmap-section-label { font-weight: 400; color: var(--muted); font-style: italic; }
 .roadmap-section.cap-rm-cap .roadmap-section-label { font-size: 0.85rem; }
 .roadmap-bar.roadmap-seg { border-radius: 0; font-size: 0.7rem; }
+
+/* Kontextdiagramm je Applikation */
+.context-diagram { width: 100%; height: auto; max-height: 560px; }
+.cd-box { fill: var(--panel); stroke: #94a3b8; stroke-width: 1.2; }
+.cd-app { fill: #eff6ff; stroke: #2563eb; }
+.cd-center { fill: #1e3a8a; stroke: #1e3a8a; }
+.cd-cap { fill: #ecfdf5; stroke: #16a34a; }
+.cd-platform { fill: #f5f3ff; stroke: #7c3aed; }
+.cd-component { fill: #fff7ed; stroke: #ea580c; }
+.cd-text { font-size: 12px; fill: #111827; }
+.cd-center-text { fill: #fff; font-weight: 600; font-size: 13px; }
+.cd-line { stroke: #64748b; stroke-width: 1.3; fill: none; }
+.cd-line-cap, .cd-line-tech { stroke-dasharray: 4 3; stroke: #94a3b8; }
+.cd-label { font-size: 10px; fill: #475569; }
+.cd-arrowhead { fill: #64748b; }
+.context-diagram a:hover .cd-box { stroke-width: 2.4; }
+
+/* Impact-Analyse */
+.impact-graphic { display: flex; align-items: flex-start; gap: 0.5rem; overflow-x: auto; padding: 0.5rem 0 1rem; }
+.impact-col { min-width: 160px; display: flex; flex-direction: column; gap: 0.3rem; }
+.impact-col h4 { margin: 0 0 0.3rem; font-size: 0.8rem; color: var(--muted); }
+.impact-chip { display: block; padding: 0.3rem 0.5rem; border-radius: 6px; background: #eff6ff; border: 1px solid #bfdbfe; color: inherit; text-decoration: none; font-size: 0.85rem; }
+.impact-root { background: #1e3a8a; color: #fff; border-color: #1e3a8a; }
+.impact-cap { background: #ecfdf5; border-color: #bbf7d0; }
+.impact-proc { background: #fefce8; border-color: #fde68a; }
+.impact-org { background: #f5f3ff; border-color: #ddd6fe; }
+.impact-arrow { align-self: center; font-size: 1.4rem; color: var(--muted); }
+
+/* Verträge: Kündigungskalender */
+.contract-calendar { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.5rem; margin-bottom: 1rem; }
+.cal-month { border: 1px solid var(--border); border-radius: 6px; padding: 0.4rem; min-height: 54px; background: var(--panel); }
+.cal-month.has { border-color: #ea580c; }
+.cal-head { font-size: 0.75rem; color: var(--muted); margin-bottom: 0.2rem; }
+.cal-entry { display: block; font-size: 0.8rem; color: inherit; }
+.req-fields { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; margin: 0.5rem 0; }
+label.check { display: inline-flex; align-items: center; gap: 0.3rem; }
+td.small { font-size: 0.75rem; color: var(--muted); }
+.compact-list { columns: 3; }
+.fresh-ok { color: #16a34a; }
+.fresh-stale, .fresh-never { color: #ea580c; }
+.scenario-diff td.added { color: #16a34a; }
+.scenario-diff td.removed { color: #dc2626; }
+.scenario-diff td.changed { color: #ea580c; }
+.scenario-banner { background: #fef3c7; border: 1px solid #f59e0b; border-radius: 8px; padding: 0.6rem 1rem; margin: 0 0 1rem; display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
+.hint.warn { color: #b45309; }
+.scenario-conflicts { border-color: #dc2626; }
+.impact-chip { overflow-wrap: anywhere; }
+.impact-col { max-width: 220px; }

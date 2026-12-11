@@ -3,8 +3,9 @@ import { store } from '../store.js';
 import { el, badge, formatDate, formatCurrency, multiSelectCheckboxes, getCheckedValues } from '../helpers.js';
 import {
   FACT_SHEETS, COMMON_FIELDS, sheetFor, nameOf, getValue, setValue, completeness, incomingRelations, isFilled,
-  depthOf, subtreeHeight, isDescendant
+  depthOf, subtreeHeight, isDescendant, freshness, CONFIRM_MONTHS
 } from '../schema.js';
+import { contextDiagram } from './diagram.js';
 
 export function itemLink(collection, item) {
   const sheet = sheetFor(collection);
@@ -105,6 +106,7 @@ function fieldInput(field, value, ownId) {
 }
 
 export function buildForm({ title, fields, item, onSubmit, onCancel }) {
+  fields = fields.filter((f) => !f.readonly);
   const inputs = fields.map((f) => ({ field: f, ...fieldInput(f, item ? getValue(item, f.key) : undefined, item?.id) }));
   const form = el('form', { class: 'entity-form' }, [
     el('h3', { text: title }),
@@ -160,9 +162,16 @@ function defaults(sheet) {
   return item;
 }
 
+// Fortlaufende Nummer wie ADR-7 (höchste vorhandene Nummer + 1, nie wiederverwendet innerhalb der Daten)
+export function nextCode(sheet) {
+  const prefix = `${sheet.autoCode}-`;
+  const max = Math.max(0, ...store.list(sheet.collection).map((i) => Number(String(i.code || '').startsWith(prefix) ? String(i.code).slice(prefix.length) : 0) || 0));
+  return `${prefix}${max + 1}`;
+}
+
 // ---- Erfassungsseite für einen neuen Typ (Liste + Formular)
 export function createFactSheetView(sheet) {
-  const listFields = sheet.fields.filter((f) => f.key !== 'name' && f.kind !== 'textarea').slice(0, 4);
+  const listFields = sheet.fields.filter((f) => f.key !== 'name' && f.key !== 'code' && f.kind !== 'textarea').slice(0, 4);
   return function render(container) {
     const wrapper = el('div', { class: 'view' });
     wrapper.appendChild(el('h2', { text: sheet.plural }));
@@ -174,7 +183,9 @@ export function createFactSheetView(sheet) {
 
     function renderList() {
       listHost.innerHTML = '';
-      const items = sortedByName(store.list(sheet.collection), sheet);
+      const codeNo = (i) => Number(String(i.code || '').split('-')[1]) || 0;
+      const items = sheet.autoCode ? [...store.list(sheet.collection)].sort((a, b) => codeNo(a) - codeNo(b))
+        : sortedByName(store.list(sheet.collection), sheet);
       if (!items.length) {
         listHost.appendChild(el('p', { class: 'hint', text: 'Noch keine Einträge.' }));
         return;
@@ -182,7 +193,7 @@ export function createFactSheetView(sheet) {
       listHost.appendChild(el('table', { class: 'data-table' }, [
         el('thead', {}, [el('tr', {}, ['Name', ...listFields.map((f) => f.label), 'Vollständigkeit', ''].map((h) => el('th', { text: h })))]),
         el('tbody', {}, items.map((item) => el('tr', {}, [
-          el('td', {}, [itemLink(sheet.collection, item)]),
+          el('td', {}, [item.code ? el('span', { class: 'badge fs-type', text: item.code }) : null, ' ', itemLink(sheet.collection, item)]),
           ...listFields.map((f) => el('td', {}, [displayValue(f, getValue(item, f.key))])),
           el('td', {}, [scoreBar(completeness(item, sheet).score)]),
           el('td', { class: 'nowrap' }, [
@@ -206,7 +217,7 @@ export function createFactSheetView(sheet) {
         onCancel: () => { formHost.innerHTML = ''; },
         onSubmit: (patch) => {
           if (item) store.update(sheet.collection, item.id, patch);
-          else store.add(sheet.collection, { ...defaults(sheet), ...patch });
+          else store.add(sheet.collection, { ...defaults(sheet), ...(sheet.autoCode ? { code: nextCode(sheet) } : {}), ...patch });
           formHost.innerHTML = '';
           renderList();
         }
@@ -310,10 +321,17 @@ export function renderItem(container) {
     el('a', { href: `#${sheet.route}`, text: sheet.plural }), ' › ', el('a', { href: '#/inventory', text: 'Inventar' })
   ]));
   wrapper.appendChild(el('h2', {}, [nameOf(item, sheet), ' ', el('span', { class: 'badge fs-type', text: sheet.label })]));
+  const fresh = freshness(item);
   wrapper.appendChild(el('div', { class: 'fs-quality' }, [
     scoreBar(c.score),
-    c.missing.length ? el('span', { class: 'hint', text: ` Fehlt: ${c.missing.join(', ')}` }) : el('span', { class: 'ok', text: ' vollständig' })
+    c.missing.length ? el('span', { class: 'hint', text: ` Fehlt: ${c.missing.join(', ')}` }) : el('span', { class: 'ok', text: ' vollständig' }),
+    el('span', { class: `fresh fresh-${fresh.state}`, text: ` · ${fresh.label}` }),
+    el('button', { class: 'btn small confirm-btn', text: 'Angaben bestätigen', title: `Bestätigt, dass die Angaben aktuell sind (gilt ${CONFIRM_MONTHS} Monate)`, onclick: () => {
+      store.confirm(collection, id);
+      window.dispatchEvent(new Event('hashchange'));
+    } })
   ]));
+  if (collection === 'applications') wrapper.appendChild(contextDiagram(item));
 
   const grid = el('div', { class: 'fs-grid' });
   const attrs = el('table', { class: 'data-table fs-attrs' }, [
