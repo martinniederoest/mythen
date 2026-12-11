@@ -116,7 +116,24 @@ function showAuth(render) {
   render(authHost);
 }
 
+// Testumgebung: roter Balken auf jeder Seite (MYTHEN_ENV_LABEL auf dem Server), damit man sie nie verwechselt.
+async function showEnvironment() {
+  try {
+    const res = await fetch('healthz', { cache: 'no-store' });
+    const { environment } = await res.json();
+    if (!environment) return;
+    const bar = document.createElement('div');
+    bar.className = 'env-banner';
+    bar.id = 'envBanner';
+    bar.textContent = `${environment} – Änderungen hier gehen nicht ins echte Mythen`;
+    document.body.prepend(bar);
+    document.body.classList.add('has-env-banner');
+    document.title = `[${environment}] ${document.title}`;
+  } catch { /* ohne Balken weiter */ }
+}
+
 async function boot() {
+  showEnvironment();
   let user;
   try {
     user = await api.get('me');

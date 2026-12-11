@@ -493,6 +493,20 @@ try {
     await page.waitForSelector('#app table.backup-list td:has-text("vor Update")');
   });
 
+  await step('E2E-33 Testumgebung: roter Balken auf jeder Seite', async () => {
+    await page.route('**/healthz', async (route) => {
+      const res = await route.fetch();
+      return route.fulfill({ response: res, json: { ...(await res.json()), environment: 'TESTUMGEBUNG' } });
+    });
+    await page.reload();
+    await page.waitForSelector('#envBanner:has-text("TESTUMGEBUNG")');
+    expect((await page.title()).startsWith('[TESTUMGEBUNG]'), 'Titel ohne Hinweis');
+    await page.unroute('**/healthz');
+    await page.reload();
+    await page.waitForSelector('#nav');
+    expect(!(await page.locator('#envBanner').count()), 'Balken im echten System');
+  });
+
   let viewerPw;
   await step('E2E-12 Benutzer anlegen (Leser)', async () => {
     await go('users');
