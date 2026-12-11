@@ -12,6 +12,18 @@ Ablauf einer Änderung: Branch → Pull Request → Tests grün → Merge auf `m
 Solange die Secrets `MYTHEN_DEPLOY_SSH_KEY`, `MYTHEN_DEPLOY_HOST` und `MYTHEN_DEPLOY_KNOWN_HOSTS` fehlen, baut die CI
 nur das Image und überspringt das Ausrollen.
 
+## Testumgebung agadi.ch/mythen-test (seit 11.12.2026)
+
+Jeder Pull Request aus diesem Repo wird nach grünen Tests in die Testumgebung ausgerollt (Job `deploy-test`,
+`~/bin/mythen-deploy test <commit>`), bevor er gemergt wird. Dort lässt er sich mit echten Daten ausprobieren.
+
+- Eigener Container `mythen-test` mit eigener Datenbank; ein roter Balken «TESTUMGEBUNG» steht oben auf jeder Seite
+  (Umgebungsvariable `MYTHEN_ENV_LABEL`). Änderungen dort gehen nie ins echte Mythen.
+- Beim allerersten Start bekommt sie eine Kopie der echten Daten inkl. Konten (gleiche Anmeldung wie im echten Mythen).
+  Frische Kopie: `ssh deploy@<server> 'SSH_ORIGINAL_COMMAND=test-refresh ~/bin/mythen-deploy'`.
+- Es gibt nur eine Testumgebung: laufen zwei Pull Requests gleichzeitig, zeigt sie den zuletzt ausgerollten.
+- Pull Requests aus Forks werden weder gebaut noch ausgerollt.
+
 ### Einmalige Einrichtung (Reihenfolge)
 
 1. Repo `mythen`: erster Push auf `main` → CI baut das Image.
@@ -28,6 +40,7 @@ nur das Image und überspringt das Ausrollen.
 | `MYTHEN_DB` | `data/mythen.db` (Docker: `/data/mythen.db`) | SQLite-Datei |
 | `MYTHEN_BASE_PATH` | leer | Pfad hinter dem Proxy, z. B. `/mythen`; begrenzt das Anmelde-Cookie darauf |
 | `MYTHEN_COOKIE_SECURE` | `true` | Cookie nur über HTTPS; lokal ohne HTTPS `false` |
+| `MYTHEN_ENV_LABEL` | leer | Name der Umgebung, z. B. `TESTUMGEBUNG`: roter Balken oben, steht auch in `/healthz` |
 | `MYTHEN_SESSION_DAYS` | `14` | Dauer einer Anmeldung |
 | `MYTHEN_MAX_UPLOAD_MB` | `10` | Grösste Excel-Datei |
 

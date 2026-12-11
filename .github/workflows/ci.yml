@@ -38,10 +38,11 @@ jobs:
         env:
           PYTHON: python
 
-  # Docker-Image für agadi.ch und den Mac mini: ghcr.io/martinniederoest/mythen:latest (und :<commit>)
+  # Docker-Image für agadi.ch und den Mac mini: ghcr.io/martinniederoest/mythen:latest (und :<commit>).
+  # Pull Requests aus diesem Repo bekommen nur :<commit> – für die Testumgebung agadi.ch/mythen-test.
   image:
     needs: [test, e2e]
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -58,8 +59,8 @@ jobs:
           context: .
           push: true
           tags: |
-            ghcr.io/martinniederoest/mythen:latest
             ghcr.io/martinniederoest/mythen:${{ github.sha }}
+            ${{ github.event_name != 'pull_request' && 'ghcr.io/martinniederoest/mythen:latest' || '' }}
 
   # Ausrollen auf agadi.ch, sobald die Secrets MYTHEN_DEPLOY_SSH_KEY und MYTHEN_DEPLOY_HOST gesetzt sind (siehe
   # docs/betrieb.md). Der Schlüssel darf auf dem Server nur ~/bin/mythen-deploy ausführen (forced command).
@@ -86,3 +87,31 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
             "deploy@$HOST" "$GITHUB_SHA"
+
+  # Testumgebung https://agadi.ch/mythen-test: jeder Pull Request aus diesem Repo, bevor er gemergt wird.
+  # Gleicher Schlüssel; das Skript auf dem Server startet mit "test <commit>" nur den Container mythen-test.
+  deploy-test:
+    needs: image
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-mythen-test
+      cancel-in-progress: true
+    steps:
+      - name: Ausrollen in die Testumgebung
+        env:
+          SSH_KEY: ${{ secrets.MYTHEN_DEPLOY_SSH_KEY }}
+          HOST: ${{ secrets.MYTHEN_DEPLOY_HOST }}
+          KNOWN_HOSTS: ${{ secrets.MYTHEN_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$SSH_KEY" ] || [ -z "$HOST" ]; then
+            echo "Deploy-Secrets fehlen noch - Testumgebung übersprungen."
+            exit 0
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
+            "deploy@$HOST" "test $GITHUB_SHA"
+          echo "Testumgebung: https://agadi.ch/mythen-test/"

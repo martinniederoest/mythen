@@ -78,3 +78,11 @@ def test_backup_endpoints_only_for_system_admins(clients):
     assert listing["backups"][0]["name"] == name and listing["backups"][0]["kind"] == "manuell"
     assert set(listing["backups"][0]) == {"name", "kind", "size", "createdAt"}
     assert any(e["action"] == "backup_created" for e in root.get("/api/admin/audit").json())
+
+
+def test_environment_label_for_test_system(clients, monkeypatch):
+    """Testumgebung (agadi.ch/mythen-test): MYTHEN_ENV_LABEL erscheint in /healthz, die App zeigt einen roten Balken."""
+    main = clients["main"]
+    assert clients["anon"].get("/healthz").json()["environment"] == ""
+    monkeypatch.setattr(main, "ENV_LABEL", "TESTUMGEBUNG")
+    assert clients["anon"].get("/healthz").json()["environment"] == "TESTUMGEBUNG"

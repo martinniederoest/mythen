@@ -24,6 +24,7 @@ from . import archimate, auth, backup, db, excel, model, reference, scenarios
 WEB_DIR = Path(os.environ.get("MYTHEN_WEB_DIR", Path(__file__).resolve().parent.parent / "web"))
 BASE_PATH = os.environ.get("MYTHEN_BASE_PATH", "").rstrip("/")
 COOKIE_SECURE = os.environ.get("MYTHEN_COOKIE_SECURE", "true").lower() != "false"
+ENV_LABEL = os.environ.get("MYTHEN_ENV_LABEL", "").strip()[:80]  # z. B. "TESTUMGEBUNG" (roter Balken in der App)
 MAX_UPLOAD_BYTES = int(os.environ.get("MYTHEN_MAX_UPLOAD_MB", "10")) * 1024 * 1024
 HISTORY_KEEP = 50
 BACKUP_CHECK_SECONDS = 600
@@ -111,7 +112,7 @@ BUILD = _build_id()
 def healthz():
     with db.tx() as conn:
         conn.execute("SELECT 1").fetchone()
-    return {"status": "ok", "build": BUILD}
+    return {"status": "ok", "build": BUILD, "environment": ENV_LABEL}
 
 
 class LoginIn(BaseModel):
