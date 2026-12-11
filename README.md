@@ -77,3 +77,7 @@ Systemadmins. Der Mandant **Muster AG** kommt einmalig dazu und darf gelöscht w
 **Benutzerkonten werden nie gelöscht** (Entscheid 10.12.2026): Wer aus einem Mandanten entfernt wird oder dessen
 Mandant gelöscht wird, behält sein Konto (unter *Alle Konten*, ohne Mandant). Nicht mehr benötigte Konten sperrt man.
 Updates, Musterdaten und Excel-Import ändern die Konten nicht; `tests/test_accounts_kept.py` prüft das.
+
+**Zugriff je Mandant** (System → *Alle Konten & Zugriff*): Systemadmins legen Konten mit Rolle in einem oder allen
+Mandanten an und schalten je Konto und Mandant «kein Zugriff», Leser, Bearbeiter oder Admin. Ähnliche Namen
+(Tippfehler) werden vor dem Anlegen gemeldet. Ein neuer Mandant kann die Benutzer eines bestehenden übernehmen.

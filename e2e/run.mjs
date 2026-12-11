@@ -54,7 +54,8 @@ try {
   const jsErrors = [];
   page.on('pageerror', (e) => jsErrors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/401|Unauthorized/.test(m.text())) jsErrors.push(m.text()); });
-  page.on('dialog', (d) => d.accept());
+  const dialogs = [];
+  page.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
   const saved = () => page.waitForSelector('#saveStatus:has-text("Gespeichert")');
   const go = async (path) => { await page.goto(base + '#/' + path.replace(/^\//, '')); await page.waitForTimeout(250); };
 
@@ -372,6 +373,37 @@ try {
     await page.selectOption('#tenantSelect', { label: 'E2E Mandant' });
     await page.waitForSelector('#tenantSelect');
     expect((await page.locator('#tenantSelect option:checked').innerText()) === 'E2E Mandant', 'Wechsel fehlgeschlagen');
+  });
+
+  await step('E2E-23 Zugriff je Mandant: Konto für alle Mandanten, Tippfehler-Warnung, ein- und ausschliessen', async () => {
+    await go('tenants');
+    await page.fill('#app form input[type=text]', 'E2E Kopie');
+    await page.selectOption('#app form select[aria-label="Zugriffe übernehmen von"]', { label: 'Benutzer wie in Muster AG' });
+    await page.click('#app form button[type=submit]');
+    await page.waitForSelector('text=Zugriffe übernommen');
+    await go('accounts');
+    await page.waitForSelector('#app .access-matrix');
+    const tenantCount = await page.locator('#app .access-matrix thead th').count() - 5;
+    dialogs.length = 0;
+    await page.fill('#app form input[aria-label="Benutzername"]', 'lesre');
+    await page.selectOption('#app form select[aria-label="Rolle"]', 'viewer');
+    await page.selectOption('#app form select[aria-label="Mandanten"]', 'all');
+    await page.click('#app form button[type=submit]');
+    await page.locator('#app .one-time-password code').waitFor();
+    expect(dialogs.some((m) => m.includes('leser')), `keine Tippfehler-Warnung: ${dialogs.join(' | ')}`);
+    const row = () => page.locator('#app .access-matrix tr[data-user="lesre"]');
+    await row().waitFor();
+    const values = await row().locator('select.access-select').evaluateAll((s) => s.map((x) => x.value));
+    expect(values.length === tenantCount && values.every((v) => v === 'viewer'), `nicht in allen Mandanten: ${values}`);
+    await row().locator('select.access-select').first().selectOption('');
+    await page.waitForFunction(() => document.querySelector('#app tr[data-user="lesre"] select.access-select')?.value === '');
+    await row().locator('select.access-all').selectOption('editor');
+    await page.waitForSelector('text=Zugriff von lesre angepasst.');
+    await page.waitForFunction(() => [...document.querySelectorAll('#app tr[data-user="lesre"] select.access-select')].every((s) => s.value === 'editor'));
+    await page.reload();
+    await page.waitForSelector('#app tr[data-user="lesre"]');
+    const after = await row().locator('select.access-select').evaluateAll((s) => s.map((x) => x.value));
+    expect(after.every((v) => v === 'editor'), `nach Neuladen: ${after}`);
   });
 
   await step('E2E-15 Abmelden', async () => {

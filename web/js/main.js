@@ -91,7 +91,7 @@ function registerRoutes(user, tenant) {
   }
   if (user.isSuperadmin) {
     router.register('/tenants', createTenantsView(() => {}), 'Mandanten', 'System');
-    router.register('/accounts', createAccountsView(user), 'Alle Konten', 'System');
+    router.register('/accounts', createAccountsView(user), 'Alle Konten & Zugriff', 'System');
     router.register('/system-audit', renderSystemAudit, 'Systemprotokoll', 'System');
   }
 }
@@ -144,7 +144,7 @@ async function boot() {
   } else {
     // System admin without any tenant yet: only the system pages.
     router.register('/', createTenantsView(() => location.reload()), 'Mandanten', 'System');
-    router.register('/accounts', createAccountsView(user), 'Alle Konten', 'System');
+    router.register('/accounts', createAccountsView(user), 'Alle Konten & Zugriff', 'System');
     router.register('/system-audit', renderSystemAudit, 'Systemprotokoll', 'System');
     router.register('/password', (c) => renderPasswordForm(c, { onDone: () => notify('Passwort geändert.', 'success') }), 'Passwort ändern', 'Konto');
   }

@@ -118,3 +118,49 @@ def test_tenant_user_list_shows_system_admins(clients):
     assert root["canManageAccount"] is False and "lastLogin" not in root
     assert admin.patch(f"/api/t/{a}/users/{root['id']}", json={"active": False}).status_code == 404
     assert admin.delete(f"/api/t/{a}/users/{root['id']}").status_code == 404
+
+
+def test_superadmin_sets_access_per_tenant(clients):
+    """Menü «Alle Konten & Zugriff» (11.12.2026): Benutzer je Mandant ein- und ausschliessen."""
+    root, a, b, main = clients["root"], clients["A"], clients["B"], clients["main"]
+    # neues Konto direkt mit Zugriff auf beide Mandanten
+    r = root.post("/api/admin/users", json={"username": "christian", "tenants": {str(a): "admin", str(b): "viewer"}})
+    assert r.status_code == 201
+    acc = r.json()
+    assert not acc["isSuperadmin"] and {t["name"]: t["role"] for t in acc["tenants"]} == {"Firma A": "admin", "Firma B": "viewer"}
+    chris = client_for(main, "christian", acc["oneTimePassword"])
+    assert {t["name"] for t in chris.get("/api/me").json()["tenants"]} == {"Firma A", "Firma B"}
+    # Rolle ändern, entfernen, wieder geben
+    uid = acc["id"]
+    assert root.put(f"/api/admin/users/{uid}/tenants/{b}", json={"role": "editor"}).json()["tenants"][1]["role"] == "editor"
+    assert root.delete(f"/api/admin/users/{uid}/tenants/{b}").json()["tenants"] == [{"id": a, "name": "Firma A", "role": "admin"}]
+    assert {t["name"] for t in chris.get("/api/me").json()["tenants"]} == {"Firma A"}
+    assert root.delete(f"/api/admin/users/{uid}/tenants/{b}").status_code == 404
+    assert root.put(f"/api/admin/users/{uid}/tenants/{b}", json={"role": "viewer"}).status_code == 200
+    assert {t["name"] for t in chris.get("/api/me").json()["tenants"]} == {"Firma A", "Firma B"}
+    # Fehlerfälle
+    assert root.put(f"/api/admin/users/{uid}/tenants/{b}", json={"role": "chef"}).status_code == 422
+    assert root.put(f"/api/admin/users/{uid}/tenants/9999", json={"role": "viewer"}).status_code == 404
+    assert root.put(f"/api/admin/users/9999/tenants/{a}", json={"role": "viewer"}).status_code == 404
+    assert root.post("/api/admin/users", json={"username": "leer"}).status_code == 422
+    assert root.post("/api/admin/users", json={"username": "x9", "tenants": {"9999": "viewer"}}).status_code == 404
+    assert root.post("/api/admin/users", json={"username": "x9", "tenants": {str(a): "boss"}}).status_code == 422
+    assert root.post("/api/admin/users", json={"username": "x9", "systemAdmin": True}).json()["isSuperadmin"]
+    # nur Systemadmins
+    for who in ("admin", "editor", "viewer", "badmin"):
+        assert clients[who].put(f"/api/admin/users/{uid}/tenants/{a}", json={"role": "admin"}).status_code == 403
+        assert clients[who].delete(f"/api/admin/users/{uid}/tenants/{a}").status_code == 403
+    log = [e["action"] for e in root.get("/api/admin/audit").json()]
+    assert "member_added" in log and "user_removed" in log
+
+
+def test_new_tenant_copies_access(clients):
+    root, a = clients["root"], clients["A"]
+    r = root.post("/api/tenants", json={"name": "Firma C", "copyAccessFrom": a})
+    assert r.status_code == 201 and r.json()["copiedAccess"] == 3
+    c = r.json()["id"]
+    roles = {u["username"]: u["role"] for u in root.get(f"/api/t/{c}/users").json() if not u.get("systemAdminOnly")}
+    assert roles == {"admin": "admin", "editor": "editor", "viewer": "viewer"}
+    assert clients["viewer"].get(f"/api/t/{c}/data").status_code == 200
+    assert root.post("/api/tenants", json={"name": "Firma D", "copyAccessFrom": 9999}).status_code == 404
+    assert root.post("/api/tenants", json={"name": "Firma E"}).json()["copiedAccess"] == 0
