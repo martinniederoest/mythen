@@ -50,6 +50,7 @@ SEGMENT_DOMAIN = {
     "Data & Development": "IT", "Corporate Services": "Corporate",
 }
 
+CAPABILITY_ROADMAP_STATUSES = ["Geplant", "In Umsetzung", "Umgesetzt", "Zurückgestellt"]
 MAX_PROCESS_LEVELS = 3  # Geschäftsprozesse: Ebene 1 bis 3
 
 MAX_DATASET_BYTES = 20 * 1024 * 1024

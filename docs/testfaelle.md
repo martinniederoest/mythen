@@ -74,6 +74,7 @@ wenn beide Teile grün sind.
 | test_process_import_replaces_only_processes | Prozess-Import ersetzt nur Prozesse, ordnet Capabilities über Namen zu, behält Kommentare, entfernt verwaiste Verweise |
 | test_process_import_errors_and_rights, test_process_import_conflict_when_data_changed | Fehler (unbekannte Capability, 4. Ebene), Rechte, Konflikt bei gleichzeitiger Änderung |
 | test_process_excel_with_realistic_volume | Prozess-Excel mit 10 / 50 / 200 Prozessen vollständig und schnell |
+| test_capability_roadmap_columns | Capability-Roadmap: Musterdaten L0–L3, Spalten Zielreifegrad, Ausbau ab/bis, Roadmap-Status hin und zurück, Fehler bei ungültigen Werten |
 | test_excel_export_neutralises_formulas | Formel-Injektion (Pen-Test-Befund P-01) |
 | test_excel_xxe_and_entity_expansion_blocked, test_excel_garbage_and_zip_bomb | XXE, Billion Laughs, Zip-Bombe, Datenmüll |
 
@@ -111,3 +112,4 @@ wenn beide Teile grün sind.
 | E2E-19 | Prozesse separat als Excel exportieren, prüfen und übernehmen |
 | E2E-20 | Prozesslandkarte je Prozess und je Ebene auf- und zuklappen, Zustand bleibt, Suche zeigt Treffer mit übergeordneten Prozessen |
 | E2E-21 | 10 / 50 / 200 Prozesse: Landkarte klappt in unter 3 s auf, Matrix nach Ebene filtern, Excel-Rundlauf |
+| E2E-22 | Capability-Roadmap: Zeitraum im Steckbrief pflegen, Balken mit Status, Filter Ebene L0–L3 und Teilbaum, Projekte einblenden |

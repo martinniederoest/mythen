@@ -17,6 +17,7 @@ export const INTERFACE_FREQUENCIES = ['Echtzeit', 'Stündlich', 'Täglich', 'Wö
 export const INTERFACE_TECHNOLOGIES = ['REST', 'SOAP', 'Messaging', 'Datei', 'Datenbank', 'Andere'];
 export const TECH_RESOLUTIONS = ['Standard', 'Zulässig', 'Auslaufend', 'Verboten'];
 export const LICENSE_MODELS = ['Open Source', 'Kauflizenz', 'Abonnement', 'Eigenentwicklung'];
+export const CAPABILITY_ROADMAP_STATUSES = ['Geplant', 'In Umsetzung', 'Umgesetzt', 'Zurückgestellt'];
 
 // Felder, die jedes Fact Sheet zusätzlich hat (im Steckbrief bearbeitbar).
 export const COMMON_FIELDS = [
@@ -48,7 +49,11 @@ export const FACT_SHEETS = [
       { key: 'parentId', label: 'Übergeordnet', kind: 'ref', target: 'capabilities' },
       { key: 'description', label: 'Beschreibung', kind: 'textarea' },
       { key: 'maturity', label: 'Reifegrad (1-5)', kind: 'int', min: 1, max: 5, extra: true },
-      { key: 'strategicImportance', label: 'Strategische Bedeutung', kind: 'select', options: LEVELS, extra: true }
+      { key: 'strategicImportance', label: 'Strategische Bedeutung', kind: 'select', options: LEVELS, extra: true },
+      { key: 'targetMaturity', label: 'Zielreifegrad (1-5)', kind: 'int', min: 1, max: 5, extra: true },
+      { key: 'plannedStart', label: 'Ausbau ab', kind: 'date', extra: true },
+      { key: 'plannedEnd', label: 'Ausbau bis', kind: 'date', extra: true },
+      { key: 'roadmapStatus', label: 'Roadmap-Status', kind: 'select', options: CAPABILITY_ROADMAP_STATUSES, extra: true }
     ]
   },
   {
