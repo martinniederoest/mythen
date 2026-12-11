@@ -54,7 +54,8 @@ try {
   const jsErrors = [];
   page.on('pageerror', (e) => jsErrors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/401|Unauthorized/.test(m.text())) jsErrors.push(m.text()); });
-  page.on('dialog', (d) => d.accept());
+  const dialogs = [];
+  page.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
   const saved = () => page.waitForSelector('#saveStatus:has-text("Gespeichert")');
   const go = async (path) => { await page.goto(base + '#/' + path.replace(/^\//, '')); await page.waitForTimeout(250); };
 
@@ -185,32 +186,40 @@ try {
     expect(!jsErrors.length, 'JS-Fehler: ' + jsErrors.join(' | '));
   });
 
-  await step('E2E-22 Capability-Roadmap: Zeitraum pflegen, nach Ebene L0–L3 und Teilbaum filtern', async () => {
+  await step('E2E-22 Capability-Roadmap: Systeme mit Lifecycle je Capability, Filter L0–L3 und Teilbaum, Ausbau', async () => {
     await go('capability-roadmap');
-    await page.waitForSelector('#app .roadmap .cap-rm-row');
-    await page.waitForSelector('#app .cap-rm-undated a:text-is("Schaltprogramm erstellen")');
+    await page.waitForSelector('#app .roadmap .cap-rm-cap');
+    expect(await page.locator('#app .cap-rm-system .roadmap-seg').count() > 5, 'keine Lifecycle-Abschnitte');
+    const phases = await page.locator('#app .cap-rm-system .roadmap-seg').allInnerTexts();
+    expect(phases.includes('Aktiv') && phases.includes('Phase-out'), `Phasen fehlen: ${[...new Set(phases)]}`);
+    // Systeme stehen unter ihrer Capability
+    const order = await page.locator('#app .roadmap-row').evaluateAll((rows) => rows.map((r) => (r.classList.contains('cap-rm-cap') ? 'C' : r.classList.contains('cap-rm-system') ? 'S' : '')).join(''));
+    expect(/CS/.test(order), `keine Systeme unter Capabilities: ${order}`);
+    for (const l of [0, 1, 2]) await page.uncheck(`#cap-rm-l${l}`);
+    const subs = await page.locator('#app .cap-rm-cap .roadmap-label-sub').allInnerTexts();
+    expect(subs.length > 0 && subs.every((t) => t.startsWith('L3')), `Ebenen-Filter L3 falsch: ${subs.join(' | ')}`);
+    for (const l of [0, 1, 2]) await page.check(`#cap-rm-l${l}`);
+    const all = await page.locator('#app .cap-rm-cap').count();
+    const value = await page.locator('#app select[aria-label="Teilbaum wählen"] option:has-text("Netzführung")').getAttribute('value');
+    await page.selectOption('#app select[aria-label="Teilbaum wählen"]', value);
+    const part = await page.locator('#app .cap-rm-cap').count();
+    expect(part > 0 && part < all, `Teilbaum-Filter: ${part} von ${all}`);
+    await page.selectOption('#app select[aria-label="Teilbaum wählen"]', '');
+    await page.check('#cap-rm-onlyWithSystems');
+    expect(await page.locator('#app .cap-rm-cap').count() <= all, 'Filter «nur mit Systemen»');
+    await page.uncheck('#cap-rm-onlyWithSystems');
+    // Ausbau der Capability im Steckbrief pflegen und einblenden
     await page.click('#app .cap-rm-undated a:text-is("Schaltprogramm erstellen")');
     await page.click('#app button:has-text("Zusatzangaben bearbeiten")');
     await page.fill('#f-plannedStart', '2027-03-01');
     await page.fill('#f-plannedEnd', '2027-09-30');
-    await page.fill('#f-targetMaturity', '4');
     await page.selectOption('#f-roadmapStatus', 'In Umsetzung');
     await page.click('#app form button[type=submit]');
     await saved();
     await go('capability-roadmap');
-    const row = page.locator('#app .cap-rm-row:has(.roadmap-label-main:text-is("Schaltprogramm erstellen"))');
-    await row.waitFor();
-    expect(await row.locator('.roadmap-bar.cap-rm-active').count() === 1, 'Balken fehlt oder falscher Status');
-    for (const l of [0, 1, 2]) await page.uncheck(`#cap-rm-l${l}`);
-    const subs = await page.locator('#app .cap-rm-row .roadmap-label-sub').allInnerTexts();
-    expect(subs.length > 0 && subs.every((t) => t.startsWith('L3')), `Ebenen-Filter L3 falsch: ${subs.join(' | ')}`);
-    for (const l of [0, 1, 2]) await page.check(`#cap-rm-l${l}`);
-    const all = await page.locator('#app .cap-rm-row').count();
-    const value = await page.locator('#app select[aria-label="Teilbaum wählen"] option:has-text("Netzführung")').getAttribute('value');
-    await page.selectOption('#app select[aria-label="Teilbaum wählen"]', value);
-    const part = await page.locator('#app .cap-rm-row').count();
-    expect(part > 0 && part < all, `Teilbaum-Filter: ${part} von ${all}`);
-    await page.selectOption('#app select[aria-label="Teilbaum wählen"]', '');
+    await page.check('#cap-rm-showBuildout');
+    await page.waitForSelector('#app .cap-rm-cap:has(.roadmap-label-main:text-is("Schaltprogramm erstellen")) .roadmap-bar.cap-rm-active');
+    await page.uncheck('#cap-rm-showBuildout');
     await page.check('#cap-rm-showProjects');
     expect(await page.locator('#app .cap-rm-project').count() > 0, 'keine Projektzeilen');
     await page.uncheck('#cap-rm-showProjects');
@@ -372,6 +381,37 @@ try {
     await page.selectOption('#tenantSelect', { label: 'E2E Mandant' });
     await page.waitForSelector('#tenantSelect');
     expect((await page.locator('#tenantSelect option:checked').innerText()) === 'E2E Mandant', 'Wechsel fehlgeschlagen');
+  });
+
+  await step('E2E-23 Zugriff je Mandant: Konto für alle Mandanten, Tippfehler-Warnung, ein- und ausschliessen', async () => {
+    await go('tenants');
+    await page.fill('#app form input[type=text]', 'E2E Kopie');
+    await page.selectOption('#app form select[aria-label="Zugriffe übernehmen von"]', { label: 'Benutzer wie in Muster AG' });
+    await page.click('#app form button[type=submit]');
+    await page.waitForSelector('text=Zugriffe übernommen');
+    await go('accounts');
+    await page.waitForSelector('#app .access-matrix');
+    const tenantCount = await page.locator('#app .access-matrix thead th').count() - 5;
+    dialogs.length = 0;
+    await page.fill('#app form input[aria-label="Benutzername"]', 'lesre');
+    await page.selectOption('#app form select[aria-label="Rolle"]', 'viewer');
+    await page.selectOption('#app form select[aria-label="Mandanten"]', 'all');
+    await page.click('#app form button[type=submit]');
+    await page.locator('#app .one-time-password code').waitFor();
+    expect(dialogs.some((m) => m.includes('leser')), `keine Tippfehler-Warnung: ${dialogs.join(' | ')}`);
+    const row = () => page.locator('#app .access-matrix tr[data-user="lesre"]');
+    await row().waitFor();
+    const values = await row().locator('select.access-select').evaluateAll((s) => s.map((x) => x.value));
+    expect(values.length === tenantCount && values.every((v) => v === 'viewer'), `nicht in allen Mandanten: ${values}`);
+    await row().locator('select.access-select').first().selectOption('');
+    await page.waitForFunction(() => document.querySelector('#app tr[data-user="lesre"] select.access-select')?.value === '');
+    await row().locator('select.access-all').selectOption('editor');
+    await page.waitForSelector('text=Zugriff von lesre angepasst.');
+    await page.waitForFunction(() => [...document.querySelectorAll('#app tr[data-user="lesre"] select.access-select')].every((s) => s.value === 'editor'));
+    await page.reload();
+    await page.waitForSelector('#app tr[data-user="lesre"]');
+    const after = await row().locator('select.access-select').evaluateAll((s) => s.map((x) => x.value));
+    expect(after.every((v) => v === 'editor'), `nach Neuladen: ${after}`);
   });
 
   await step('E2E-15 Abmelden', async () => {

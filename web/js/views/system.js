@@ -17,9 +17,11 @@ export function createTenantsView(onChanged) {
     wrapper.appendChild(el('p', { class: 'hint', text: 'Jeder Mandant hat eigene Daten, einen eigenen Verlauf und eigene Benutzer. Systemadmins sehen alle Mandanten.' }));
     const nameInput = el('input', { type: 'text', placeholder: 'Name des Mandanten', required: 'true', minlength: '2' });
     const sampleBox = el('input', { type: 'checkbox', id: 'withSample' });
+    const copySel = el('select', { 'aria-label': 'Zugriffe übernehmen von' }, [el('option', { value: '', text: 'Benutzer: keine übernehmen' })]);
     const form = el('form', { class: 'inline-form' }, [
       nameInput,
       el('label', { class: 'checkbox-label', for: 'withSample' }, [sampleBox, ' mit Musterdaten']),
+      copySel,
       el('button', { type: 'submit', class: 'btn primary', text: '+ Mandant' })
     ]);
     const listHost = el('div');
@@ -29,10 +31,11 @@ export function createTenantsView(onChanged) {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
-        await api.post('tenants', { name: nameInput.value.trim(), sample: sampleBox.checked });
+        const res = await api.post('tenants', { name: nameInput.value.trim(), sample: sampleBox.checked,
+          copyAccessFrom: copySel.value ? Number(copySel.value) : null });
         nameInput.value = '';
         sampleBox.checked = false;
-        notify('Mandant angelegt.', 'success');
+        notify(copySel.value ? `Mandant angelegt, ${res.copiedAccess} Zugriffe übernommen.` : 'Mandant angelegt.', 'success');
         onChanged();
         load();
       } catch (err) { notify(err.message, 'error'); }
@@ -41,6 +44,8 @@ export function createTenantsView(onChanged) {
     async function load() {
       let tenants;
       try { tenants = await api.get('tenants'); } catch (err) { notify(err.message, 'error'); return; }
+      copySel.replaceChildren(el('option', { value: '', text: 'Benutzer: keine übernehmen' }),
+        ...tenants.map((t) => el('option', { value: String(t.id), text: `Benutzer wie in ${t.name}` })));
       listHost.innerHTML = '';
       listHost.appendChild(el('table', { class: 'data-table' }, [
         el('thead', {}, [el('tr', {}, ['Mandant', 'Benutzer', 'Angelegt', ''].map((h) => el('th', { text: h })))]),
@@ -68,61 +73,145 @@ export function createTenantsView(onChanged) {
   };
 }
 
-// Alle Konten über alle Mandanten (nur Systemadmins).
+// Ähnliche Benutzernamen (Tippfehler wie «Christain» statt «Christian») vor dem Anlegen melden.
+function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j += 1) d[0][j] = j;
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = 1; j <= b.length; j += 1) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+export function similarNames(name, existing) {
+  const n = name.toLowerCase();
+  return existing.filter((e) => {
+    const x = e.toLowerCase();
+    return x !== n && Math.abs(x.length - n.length) <= 2 && editDistance(x, n) <= 2;
+  });
+}
+
+// Alle Konten und ihr Zugriff je Mandant (nur Systemadmins): Benutzer pro Mandant ein- und ausschliessen.
 export function createAccountsView(me) {
   return function render(container) {
-    const wrapper = el('div', { class: 'view' });
-    wrapper.appendChild(el('h2', { text: 'Alle Konten' }));
-    wrapper.appendChild(el('p', { class: 'hint', text: 'Konten mit ihren Mandanten. Benutzer einem Mandanten zuordnen: im Mandanten unter Administration → Benutzer (bestehende Namen kann nur ein Systemadmin hinzufügen). Hier zusätzlich: Systemadmins anlegen. Konten werden nie gelöscht, nur gesperrt.' }));
+    const wrapper = el('div', { class: 'view accounts-view' });
+    wrapper.appendChild(el('h2', { text: 'Alle Konten & Zugriff je Mandant' }));
+    wrapper.appendChild(el('p', { class: 'hint', text: 'Je Mandant wählst du «kein Zugriff», Leser, Bearbeiter oder Admin. Systemadmins haben immer Zugriff auf alle Mandanten, auch auf neue. Konten werden nie gelöscht, nur gesperrt.' }));
     const notice = el('div');
-    const nameInput = el('input', { type: 'text', placeholder: 'Benutzername', required: 'true', pattern: '[A-Za-z0-9._@\\-]+' });
-    const form = el('form', { class: 'inline-form' }, [nameInput, el('button', { type: 'submit', class: 'btn primary', text: '+ Systemadmin' })]);
+    const nameInput = el('input', { type: 'text', placeholder: 'Benutzername', required: 'true', pattern: '[A-Za-z0-9._@\\-]+', 'aria-label': 'Benutzername' });
+    const roleSel = el('select', { 'aria-label': 'Rolle' }, [
+      ...Object.entries(ROLE_LABELS).map(([v, l]) => el('option', { value: v, text: l })),
+      el('option', { value: 'system', text: 'Systemadmin (alle Mandanten)' })
+    ]);
+    roleSel.value = 'viewer';
+    const scopeSel = el('select', { 'aria-label': 'Mandanten' }, [el('option', { value: 'all', text: 'in allen Mandanten' })]);
+    const form = el('form', { class: 'inline-form' }, [nameInput, roleSel, scopeSel, el('button', { type: 'submit', class: 'btn primary', text: '+ Benutzer' })]);
+    roleSel.addEventListener('change', () => { scopeSel.disabled = roleSel.value === 'system'; });
     const listHost = el('div');
     wrapper.append(form, notice, listHost);
     container.appendChild(wrapper);
 
+    let users = [];
+    let tenants = [];
+
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const username = nameInput.value.trim();
+      const similar = similarNames(username, users.map((u) => u.username));
+      if (similar.length && !confirm(`Es gibt schon ${similar.join(', ')}. Wirklich ein neues Konto «${username}» anlegen?`)) return;
+      const body = { username };
+      if (roleSel.value === 'system') body.systemAdmin = true;
+      else {
+        const ids = scopeSel.value === 'all' ? tenants.map((t) => t.id) : [Number(scopeSel.value)];
+        body.tenants = Object.fromEntries(ids.map((id) => [id, roleSel.value]));
+      }
       try {
-        const created = await api.post('admin/users', { username: nameInput.value.trim(), role: 'admin' });
+        const created = await api.post('admin/users', body);
         nameInput.value = '';
         showPassword(notice, created.username, created.oneTimePassword);
         load();
       } catch (err) { notify(err.message, 'error'); }
     });
 
-    async function patch(u, body) {
+    async function call(fn) {
       try {
-        const res = await api.patch(`admin/users/${u.id}`, body);
-        if (res.oneTimePassword) showPassword(notice, u.username, res.oneTimePassword);
+        const res = await fn();
+        if (res && res.oneTimePassword) showPassword(notice, res.username, res.oneTimePassword);
       } catch (err) { notify(err.message, 'error'); }
       load();
     }
 
+    function accessCell(u, t) {
+      const current = u.tenants.find((x) => x.id === t.id);
+      const sel = el('select', { 'aria-label': `Zugriff ${u.username} in ${t.name}`, class: 'access-select', 'data-user': u.username, 'data-tenant': t.name }, [
+        el('option', { value: '', text: u.isSuperadmin ? '– (Systemadmin)' : '– kein Zugriff' }),
+        ...Object.entries(ROLE_LABELS).map(([v, l]) => el('option', { value: v, text: l }))
+      ]);
+      sel.value = current ? current.role : '';
+      sel.addEventListener('change', () => call(() => (sel.value
+        ? api.put(`admin/users/${u.id}/tenants/${t.id}`, { role: sel.value })
+        : api.del(`admin/users/${u.id}/tenants/${t.id}`))));
+      return el('td', { class: current ? 'access-on' : (u.isSuperadmin ? 'access-sys' : 'access-off') }, [sel]);
+    }
+
+    function allTenants(u) {
+      const sel = el('select', { 'aria-label': `Zugriff ${u.username} in allen Mandanten`, class: 'access-all' }, [
+        el('option', { value: '', text: 'Alle Mandanten …' }),
+        ...Object.entries(ROLE_LABELS).map(([v, l]) => el('option', { value: v, text: `überall ${l}` })),
+        el('option', { value: 'none', text: 'überall kein Zugriff' })
+      ]);
+      sel.addEventListener('change', () => {
+        const role = sel.value;
+        if (!role) return;
+        if (role === 'none' && !confirm(`${u.username} aus allen Mandanten entfernen? Das Konto bleibt bestehen.`)) { sel.value = ''; return; }
+        call(async () => {
+          for (const t of tenants) {
+            const has = u.tenants.some((x) => x.id === t.id);
+            if (role === 'none') { if (has) await api.del(`admin/users/${u.id}/tenants/${t.id}`); } else await api.put(`admin/users/${u.id}/tenants/${t.id}`, { role });
+          }
+          notify(`Zugriff von ${u.username} angepasst.`, 'success');
+        });
+      });
+      return sel;
+    }
+
     async function load() {
-      let users;
-      try { users = await api.get('admin/users'); } catch (err) { notify(err.message, 'error'); return; }
+      try { [users, tenants] = await Promise.all([api.get('admin/users'), api.get('tenants')]); } catch (err) { notify(err.message, 'error'); return; }
+      scopeSel.replaceChildren(el('option', { value: 'all', text: 'in allen Mandanten' }), ...tenants.map((t) => el('option', { value: String(t.id), text: `nur in ${t.name}` })));
       listHost.innerHTML = '';
-      listHost.appendChild(el('table', { class: 'data-table' }, [
-        el('thead', {}, [el('tr', {}, ['Benutzer', 'Mandanten', 'Status', 'Letzte Anmeldung', ''].map((h) => el('th', { text: h })))]),
+      const noAccess = users.filter((u) => !u.isSuperadmin && !u.tenants.length && u.active);
+      if (noAccess.length) {
+        listHost.appendChild(el('p', { class: 'form-error', text: `Ohne Zugriff auf einen Mandanten: ${noAccess.map((u) => u.username).join(', ')}. Weise einen Mandanten zu oder sperre das Konto.` }));
+      }
+      const table = el('table', { class: 'data-table access-matrix' }, [
+        el('thead', {}, [el('tr', {}, [el('th', { text: 'Benutzer' }), el('th', { text: 'Systemadmin' }),
+          ...tenants.map((t) => el('th', { text: t.name })), el('th', { text: 'Status' }), el('th', { text: 'Letzte Anmeldung' }), el('th', { text: '' })])]),
         el('tbody', {}, users.map((u) => {
           const isMe = u.id === me.id;
-          const tenants = u.tenants.map((t) => `${t.name} (${ROLE_LABELS[t.role]})`).join(', ');
-          return el('tr', { class: u.active ? '' : 'inactive' }, [
+          const sysBox = el('input', { type: 'checkbox', 'aria-label': `${u.username} ist Systemadmin` });
+          sysBox.checked = u.isSuperadmin;
+          sysBox.disabled = isMe;
+          sysBox.addEventListener('change', () => call(() => api.patch(`admin/users/${u.id}`, { isSuperadmin: sysBox.checked })));
+          return el('tr', { class: u.active ? '' : 'inactive', 'data-user': u.username }, [
             el('td', { text: u.username + (isMe ? ' (du)' : '') }),
-            el('td', { text: [u.isSuperadmin ? 'Systemadmin' : '', tenants].filter(Boolean).join(' · ') || 'kein Mandant' }),
+            el('td', {}, [sysBox]),
+            ...tenants.map((t) => accessCell(u, t)),
             el('td', { text: u.active ? (u.mustChangePassword ? 'Einmalpasswort offen' : 'aktiv') : 'gesperrt' }),
             el('td', { text: fmtTs(u.lastLogin) }),
-            el('td', {}, [
+            el('td', { class: 'actions' }, [
+              allTenants(u),
               el('button', { class: 'btn small', text: 'Passwort zurücksetzen', onclick: () => {
-                if (confirm(`Neues Einmalpasswort für ${u.username} erzeugen?`)) patch(u, { resetPassword: true });
+                if (confirm(`Neues Einmalpasswort für ${u.username} erzeugen?`)) call(() => api.patch(`admin/users/${u.id}`, { resetPassword: true }).then((r) => ({ ...r, username: u.username })));
               } }),
-              isMe ? null : el('button', { class: 'btn small', text: u.isSuperadmin ? 'Systemadmin entziehen' : 'Zum Systemadmin', onclick: () => patch(u, { isSuperadmin: !u.isSuperadmin }) }),
-              isMe ? null : el('button', { class: 'btn small', text: u.active ? 'Sperren' : 'Entsperren', onclick: () => patch(u, { active: !u.active }) }),
+              isMe ? null : el('button', { class: 'btn small', text: u.active ? 'Sperren' : 'Entsperren', onclick: () => call(() => api.patch(`admin/users/${u.id}`, { active: !u.active })) })
             ])
           ]);
         }))
-      ]));
+      ]);
+      listHost.appendChild(el('div', { class: 'matrix-scroll' }, [table]));
     }
     load();
   };

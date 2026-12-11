@@ -866,3 +866,15 @@ a.kpi:hover { border-color: var(--accent); }
 .cap-rm-row-l1 .roadmap-label-main { font-weight: 600; }
 .cap-rm-project .roadmap-label { font-size: 0.8rem; color: var(--muted); }
 .cap-rm-proj { background: #64748b; }
+
+/* Alle Konten & Zugriff je Mandant */
+.access-matrix td, .access-matrix th { white-space: nowrap; }
+.access-matrix td.access-on { background: #ecfdf5; }
+.access-matrix td.access-sys { background: #eef2ff; }
+.access-matrix td.access-off select { color: var(--muted); }
+.access-matrix td.actions { display: flex; gap: 0.3rem; align-items: center; }
+.cap-rm-axis-row { display: none; }
+.cap-rm-system .roadmap-label-main { font-weight: 500; }
+.cap-rm-nodates .roadmap-section-label { font-weight: 400; color: var(--muted); font-style: italic; }
+.roadmap-section.cap-rm-cap .roadmap-section-label { font-size: 0.85rem; }
+.roadmap-bar.roadmap-seg { border-radius: 0; font-size: 0.7rem; }

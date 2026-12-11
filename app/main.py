@@ -164,6 +164,7 @@ def _tenants_for(conn, user) -> list[dict]:
 class TenantIn(BaseModel):
     name: str = Field(min_length=2, max_length=80)
     sample: bool = False
+    copyAccessFrom: int | None = None  # Zugriffe (Benutzer und Rollen) aus diesem Mandanten übernehmen
 
 
 class TenantPatch(BaseModel):
@@ -189,9 +190,19 @@ def create_tenant(body: TenantIn, user=Depends(auth.require_superadmin)):
     with db.tx() as conn:
         if conn.execute("SELECT 1 FROM tenants WHERE name = ?", (name,)).fetchone():
             raise HTTPException(status_code=409, detail="Diesen Mandanten gibt es schon.")
+        source = None
+        if body.copyAccessFrom is not None:
+            source = conn.execute("SELECT * FROM tenants WHERE id = ?", (body.copyAccessFrom,)).fetchone()
+            if source is None:
+                raise HTTPException(status_code=404, detail="Mandant für die Zugriffe nicht gefunden.")
         tid = db.create_tenant(conn, name, sample=body.sample)
-        db.audit(conn, user["username"], "tenant_created", name + (" (mit Musterdaten)" if body.sample else ""), tid)
-    return {"id": tid, "name": name, "role": "admin"}
+        copied = 0
+        if source is not None:
+            copied = conn.execute("INSERT INTO memberships (user_id, tenant_id, role) "
+                                  "SELECT user_id, ?, role FROM memberships WHERE tenant_id = ?", (tid, source["id"])).rowcount
+        db.audit(conn, user["username"], "tenant_created", name + (" (mit Musterdaten)" if body.sample else "")
+                 + (f" (Zugriffe von {source['name']}: {copied})" if source is not None else ""), tid)
+    return {"id": tid, "name": name, "role": "admin", "copiedAccess": copied}
 
 
 @app.patch("/api/tenants/{tenant_id}")
@@ -599,22 +610,82 @@ def all_users(user=Depends(auth.require_superadmin)):
     return out
 
 
+class AccountIn(BaseModel):
+    username: str = Field(min_length=2, max_length=60, pattern=USERNAME_PATTERN)
+    role: str | None = None  # 'admin' ohne Mandanten = Systemadmin (alle Mandanten)
+    systemAdmin: bool = False
+    tenants: dict[int, str] = Field(default_factory=dict)  # Mandant-ID -> Rolle
+
+
+class MembershipIn(BaseModel):
+    role: str
+
+
+def _tenant_list(conn, user_id: int) -> list[dict]:
+    return [dict(t) for t in conn.execute(
+        "SELECT t.id, t.name, m.role FROM memberships m JOIN tenants t ON t.id = m.tenant_id "
+        "WHERE m.user_id = ? ORDER BY t.name COLLATE NOCASE", (user_id,))]
+
+
 @app.post("/api/admin/users", status_code=201)
-def create_superadmin(body: UserIn, user=Depends(auth.require_superadmin)):
-    """New account without tenant; body.role 'admin' makes it a system admin."""
+def create_account(body: AccountIn, user=Depends(auth.require_superadmin)):
+    """New account: system admin (all tenants) and/or member of the given tenants with a role each."""
+    system_admin = body.systemAdmin or (body.role == "admin" and not body.tenants)
+    if not system_admin and not body.tenants:
+        raise HTTPException(status_code=422, detail="Wähle mindestens einen Mandanten oder Systemadmin.")
+    for role in body.tenants.values():
+        _check_role(role)
     password = auth.generate_password()
     with db.tx() as conn:
         if conn.execute("SELECT 1 FROM users WHERE username = ?", (body.username,)).fetchone():
             raise HTTPException(status_code=409, detail="Diesen Benutzernamen gibt es schon.")
-        if body.role != "admin":
-            raise HTTPException(status_code=422, detail="Ohne Mandant nur als Systemadmin möglich.")
+        known = {r["id"] for r in conn.execute("SELECT id FROM tenants")}
+        if any(tid not in known for tid in body.tenants):
+            raise HTTPException(status_code=404, detail="Mandant nicht gefunden.")
         uid = conn.execute(
             "INSERT INTO users (username, password_hash, is_superadmin, must_change_password, active, created_at) "
-            "VALUES (?, ?, 1, 1, 1, ?)", (body.username, auth.hash_password(password), time.time())
+            "VALUES (?, ?, ?, 1, 1, ?)", (body.username, auth.hash_password(password), int(system_admin), time.time())
         ).lastrowid
-        db.audit(conn, user["username"], "superadmin_created", body.username)
+        for tid, role in body.tenants.items():
+            conn.execute("INSERT INTO memberships (user_id, tenant_id, role) VALUES (?, ?, ?)", (uid, tid, role))
+        db.audit(conn, user["username"], "superadmin_created" if system_admin else "user_created",
+                 body.username + (f" ({len(body.tenants)} Mandanten)" if body.tenants else ""))
         row = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
-    return {**auth.public_user(row), "tenants": [], "oneTimePassword": password}
+        tenants = _tenant_list(conn, uid)
+    return {**auth.public_user(row), "tenants": tenants, "oneTimePassword": password}
+
+
+@app.put("/api/admin/users/{user_id}/tenants/{tenant_id}")
+def set_membership(user_id: int, tenant_id: int, body: MembershipIn, user=Depends(auth.require_superadmin)):
+    """Give an account access to a tenant (or change its role there)."""
+    _check_role(body.role)
+    with db.tx() as conn:
+        target = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        tenant = conn.execute("SELECT * FROM tenants WHERE id = ?", (tenant_id,)).fetchone()
+        if target is None or tenant is None:
+            raise HTTPException(status_code=404, detail="Benutzer oder Mandant nicht gefunden.")
+        existed = conn.execute("SELECT role FROM memberships WHERE user_id = ? AND tenant_id = ?",
+                               (user_id, tenant_id)).fetchone()
+        if existed is None:
+            conn.execute("INSERT INTO memberships (user_id, tenant_id, role) VALUES (?, ?, ?)", (user_id, tenant_id, body.role))
+            db.audit(conn, user["username"], "member_added", f"{target['username']} ({body.role})", tenant_id)
+        elif existed["role"] != body.role:
+            conn.execute("UPDATE memberships SET role = ? WHERE user_id = ? AND tenant_id = ?", (body.role, user_id, tenant_id))
+            db.audit(conn, user["username"], "user_updated", f"{target['username']}: Rolle {body.role}", tenant_id)
+        return {**auth.public_user(target), "tenants": _tenant_list(conn, user_id)}
+
+
+@app.delete("/api/admin/users/{user_id}/tenants/{tenant_id}")
+def remove_membership(user_id: int, tenant_id: int, user=Depends(auth.require_superadmin)):
+    """Take away an account's access to a tenant. The account itself stays."""
+    with db.tx() as conn:
+        target = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        if target is None or conn.execute("SELECT 1 FROM memberships WHERE user_id = ? AND tenant_id = ?",
+                                          (user_id, tenant_id)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="Zugriff nicht gefunden.")
+        conn.execute("DELETE FROM memberships WHERE user_id = ? AND tenant_id = ?", (user_id, tenant_id))
+        db.audit(conn, user["username"], "user_removed", target["username"], tenant_id)
+        return {**auth.public_user(target), "tenants": _tenant_list(conn, user_id)}
 
 
 @app.patch("/api/admin/users/{user_id}")

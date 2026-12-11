@@ -38,6 +38,8 @@ wenn beide Teile grün sind.
 | test_tenant_isolation, test_superadmin_manages_tenants, test_delete_tenant_keeps_all_accounts | Mandanten anlegen, umbenennen, löschen (Konten bleiben), trennen |
 | test_only_admins_manage_users … test_superadmin_accounts | Benutzerverwaltung, letzter Admin, Selbstschutz |
 | test_tenant_user_list_shows_system_admins | Benutzerliste im Mandanten zeigt auch Systemadmins (nur lesend) |
+| test_superadmin_sets_access_per_tenant | Alle Konten & Zugriff: Konto mit Rollen je Mandant anlegen, Zugriff geben, ändern, entziehen; nur Systemadmins; Fehlerfälle |
+| test_new_tenant_copies_access | Neuer Mandant übernimmt Benutzer und Rollen eines bestehenden Mandanten |
 
 ## Konten werden nie gelöscht (`tests/test_accounts_kept.py`, Entscheid 10.12.2026)
 
@@ -112,4 +114,5 @@ wenn beide Teile grün sind.
 | E2E-19 | Prozesse separat als Excel exportieren, prüfen und übernehmen |
 | E2E-20 | Prozesslandkarte je Prozess und je Ebene auf- und zuklappen, Zustand bleibt, Suche zeigt Treffer mit übergeordneten Prozessen |
 | E2E-21 | 10 / 50 / 200 Prozesse: Landkarte klappt in unter 3 s auf, Matrix nach Ebene filtern, Excel-Rundlauf |
-| E2E-22 | Capability-Roadmap: Zeitraum im Steckbrief pflegen, Balken mit Status, Filter Ebene L0–L3 und Teilbaum, Projekte einblenden |
+| E2E-23 | Zugriff je Mandant: Konto für alle Mandanten, Warnung bei ähnlichem Namen (Tippfehler), Zugriff ein-/ausschliessen, überall ändern, Mandant mit übernommenen Zugriffen |
+| E2E-22 | Capability-Roadmap: je Capability die Systeme mit Lifecycle-Phasen (Plan, Aktiv, Phase-out, End of Life), Filter L0–L3, Teilbaum, nur mit Systemen, Ausbau und Projekte einblenden |
