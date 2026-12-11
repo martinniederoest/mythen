@@ -58,6 +58,8 @@ jobs:
         with:
           context: .
           push: true
+          build-args: |
+            MYTHEN_COMMIT=${{ github.sha }}
           tags: |
             ghcr.io/martinniederoest/mythen:${{ github.sha }}
             ${{ github.event_name != 'pull_request' && 'ghcr.io/martinniederoest/mythen:latest' || '' }}

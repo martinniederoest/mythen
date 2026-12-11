@@ -1,0 +1,71 @@
+# Freigabe aus der Testumgebung (Entscheid 11.12.2026): Ein Systemadmin klickt in https://agadi.ch/mythen-test
+# «Auf Produktion übernehmen». Die App startet diesen Ablauf mit dem Commit, den die Testumgebung gerade zeigt.
+# Er läuft immer mit dem Code von main (nicht mit dem des Pull Requests) und prüft selbst:
+#   1. Zum Commit gehört ein offener Pull Request aus diesem Repo, und die Testumgebung zeigt dessen aktuellen Stand
+#      (kein neuerer Push, main nicht weitergelaufen).
+#   2. Tests, Browser-Tests und das Ausrollen in die Testumgebung sind grün.
+# Dann merged er den Pull Request und startet die CI auf main, die das Image baut und auf agadi.ch/mythen ausrollt
+# (Sicherung vorher, Rücksprung bei Fehler). Ein Merge mit GITHUB_TOKEN löst selbst keinen Lauf aus, darum der Start.
+name: Freigabe
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit, den die Testumgebung zeigt (40 Zeichen)"
+        required: true
+      by:
+        description: "Wer freigibt (Konto in Mythen)"
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+  checks: read
+
+concurrency:
+  group: freigabe
+  cancel-in-progress: false
+
+jobs:
+  freigabe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Prüfen, mergen, live ausrollen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ inputs.commit }}
+          BY: ${{ inputs.by }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; echo "### Freigabe abgelehnt" >> "$GITHUB_STEP_SUMMARY"; echo "$*" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "Ungültiger Commit."
+          echo "Freigabe für $COMMIT, angefordert von ${BY:-unbekannt}"
+
+          pr=""
+          for n in $(gh api "repos/$REPO/pulls?state=open&per_page=100" --jq '.[].number'); do
+            # Einzelabfrage: GitHub berechnet dabei den aktuellen Test-Merge-Commit
+            if [[ "$(gh api "repos/$REPO/pulls/$n" --jq '.merge_commit_sha')" == "$COMMIT" ]]; then pr="$n"; break; fi
+          done
+          [[ -n "$pr" ]] || fail "Kein offener Pull Request zeigt diesen Stand. Wahrscheinlich gab es seither einen neueren Push oder main ist weitergelaufen – bitte warten, bis die Testumgebung neu ausgerollt ist, dort prüfen und nochmals freigeben."
+
+          read -r head same mergeable title < <(gh api "repos/$REPO/pulls/$pr" \
+            --jq '[.head.sha, (.head.repo.full_name == .base.repo.full_name), .mergeable, .title] | @tsv' | tr '\t' ' ')
+          [[ "$same" == "true" ]] || fail "Pull Request #$pr kommt nicht aus diesem Repo."
+          [[ "$mergeable" == "true" ]] || fail "Pull Request #$pr lässt sich nicht mergen (Konflikt?)."
+
+          for check in test e2e deploy-test; do
+            result="$(gh api "repos/$REPO/commits/$head/check-runs?check_name=$check" --jq '.check_runs[0].conclusion // "fehlt"')"
+            [[ "$result" == "success" ]] || fail "Prüfung «$check» von #$pr ist nicht grün ($result)."
+          done
+
+          merged="$(gh api -X PUT "repos/$REPO/pulls/$pr/merge" -f merge_method=merge -f sha="$head" \
+            -f commit_title="Merge #$pr: $title (freigegeben von ${BY:-?} in der Testumgebung)" --jq '.sha')"
+          gh api -X POST "repos/$REPO/actions/workflows/ci.yml/dispatches" -f ref=main
+          {
+            echo "### Freigegeben"
+            echo "Pull Request #$pr gemergt ($merged), freigegeben von ${BY:-?}."
+            echo "Die CI auf main baut jetzt das Image und rollt auf https://agadi.ch/mythen/ aus."
+          } >> "$GITHUB_STEP_SUMMARY"

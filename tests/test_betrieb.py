@@ -86,3 +86,44 @@ def test_environment_label_for_test_system(clients, monkeypatch):
     assert clients["anon"].get("/healthz").json()["environment"] == ""
     monkeypatch.setattr(main, "ENV_LABEL", "TESTUMGEBUNG")
     assert clients["anon"].get("/healthz").json()["environment"] == "TESTUMGEBUNG"
+
+
+def test_release_from_test_system(clients, monkeypatch):
+    """Freigabe-Knopf (11.12.2026): nur Systemadmin, nur in der Testumgebung mit Commit und Token; startet in GitHub
+    den Ablauf freigabe.yml für genau den laufenden Commit; kein Token-Wert in Antworten; Drosselung."""
+    from app import release
+    main, root = clients["main"], clients["root"]
+    for who in ("admin", "editor", "viewer", "anon"):
+        assert clients[who].get("/api/admin/release").status_code in (401, 403)
+        assert clients[who].post("/api/admin/release").status_code in (401, 403)
+    # echtes Mythen: kein Knopf
+    st = root.get("/api/admin/release").json()
+    assert st["available"] is False and "Testumgebung" in st["reason"]
+    assert root.post("/api/admin/release").status_code == 409
+    monkeypatch.setattr(main, "ENV_LABEL", "TESTUMGEBUNG")
+    assert "Commit" in root.get("/api/admin/release").json()["reason"]
+    sha = "a" * 40
+    monkeypatch.setenv("MYTHEN_COMMIT", sha)
+    assert "Token" in root.get("/api/admin/release").json()["reason"]
+    monkeypatch.setenv("MYTHEN_RELEASE_TOKEN", "geheim-123")
+    st = root.get("/api/admin/release").json()
+    assert st["available"] is True and st["commit"] == sha and "geheim" not in str(st)
+
+    calls = []
+    monkeypatch.setattr(release, "_last_dispatch", 0.0)
+    monkeypatch.setattr(release, "_post", lambda url, payload, token: calls.append((url, payload, token)) or 204)
+    res = root.post("/api/admin/release")
+    assert res.status_code == 202 and "geheim" not in res.text
+    url, payload, token = calls[0]
+    assert url.endswith("/repos/martinniederoest/mythen/actions/workflows/freigabe.yml/dispatches")
+    assert payload == {"ref": "main", "inputs": {"commit": sha, "by": "root"}} and token == "geheim-123"
+    assert root.post("/api/admin/release").status_code == 409  # gleich nochmals: gedrosselt
+    assert len(calls) == 1
+    assert any(e["action"] == "release_requested" and e["detail"] == sha for e in root.get("/api/admin/audit").json())
+
+    monkeypatch.setattr(release, "_last_dispatch", 0.0)
+    monkeypatch.setattr(release, "_post", lambda *a: 401)
+    res = root.post("/api/admin/release")
+    assert res.status_code == 409 and "401" in res.json()["detail"]
+    monkeypatch.setenv("MYTHEN_COMMIT", "nicht-hex; rm -rf /")
+    assert root.get("/api/admin/release").json()["available"] is False
