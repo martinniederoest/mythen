@@ -132,8 +132,51 @@ async function showEnvironment() {
   } catch { /* ohne Balken weiter */ }
 }
 
+// Freigabe-Knopf im roten Balken (nur Systemadmin, nur Testumgebung): startet in GitHub den Ablauf «Freigabe»,
+// der Tests und Stand prüft, merged und auf agadi.ch/mythen ausrollt.
+async function addReleaseButton(envReady) {
+  let st;
+  try { st = await api.get('admin/release'); } catch { return; }
+  await envReady;
+  const bar = document.getElementById('envBanner');
+  if (!bar || bar.querySelector('.release-btn, .release-note')) return;
+  if (!st.available) {
+    const note = document.createElement('span');
+    note.className = 'release-note';
+    note.textContent = ` · Freigabe nicht möglich: ${st.reason}`;
+    bar.appendChild(note);
+    return;
+  }
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'release-btn';
+  btn.textContent = 'Auf Produktion übernehmen';
+  btn.addEventListener('click', async () => {
+    const short = st.commit.slice(0, 7);
+    if (!confirm(`Diesen Stand (${short}) auf das echte Mythen übernehmen?\n\nGitHub prüft zuerst die Tests und ob dies der aktuelle Stand ist, übernimmt ihn dann und rollt in ca. 5 Minuten aus. Vorher wird gesichert.`)) return;
+    btn.disabled = true;
+    try {
+      const res = await api.post('admin/release');
+      const done = document.createElement('span');
+      done.className = 'release-note';
+      done.append(' · Freigabe gestartet – in ca. 5 Minuten live. ');
+      const link = document.createElement('a');
+      link.href = res.actionsUrl;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.textContent = 'Verlauf in GitHub';
+      done.appendChild(link);
+      btn.replaceWith(done);
+    } catch (err) {
+      btn.disabled = false;
+      alert(`Freigabe nicht gestartet: ${err.message}`);
+    }
+  });
+  bar.append(' ', btn);
+}
+
 async function boot() {
-  showEnvironment();
+  const envReady = showEnvironment();
   let user;
   try {
     user = await api.get('me');
@@ -150,6 +193,7 @@ async function boot() {
     return;
   }
 
+  if (user.isSuperadmin) addReleaseButton(envReady);
   const tenant = pickTenant(user.tenants);
   if (!tenant && !user.isSuperadmin) {
     showAuth((c) => { c.innerHTML = ''; c.appendChild(noTenantPage()); });

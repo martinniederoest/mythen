@@ -926,4 +926,8 @@ td.small { font-size: 0.75rem; color: var(--muted); }
 .scenario-conflicts { border-color: #dc2626; }
 .impact-chip { overflow-wrap: anywhere; }
 .impact-col { max-width: 220px; }
+.env-banner .release-btn { margin-left: 0.75rem; background: #fff; color: #b91c1c; border: 0; border-radius: 4px; padding: 0.15rem 0.7rem; font-weight: 700; cursor: pointer; }
+.env-banner .release-btn:disabled { opacity: 0.6; cursor: wait; }
+.env-banner .release-note { font-weight: 400; }
+.env-banner a { color: #fff; text-decoration: underline; }
 .env-banner { position: sticky; top: 0; z-index: 50; background: #dc2626; color: #fff; text-align: center; font-weight: 600; padding: 0.35rem 1rem; letter-spacing: 0.02em; }

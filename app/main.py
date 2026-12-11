@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import archimate, auth, backup, db, excel, model, reference, scenarios
+from . import archimate, auth, backup, db, excel, model, reference, release, scenarios
 
 WEB_DIR = Path(os.environ.get("MYTHEN_WEB_DIR", Path(__file__).resolve().parent.parent / "web"))
 BASE_PATH = os.environ.get("MYTHEN_BASE_PATH", "").rstrip("/")
@@ -960,6 +960,26 @@ def create_backup(user=Depends(auth.require_superadmin)):
     with db.tx() as conn:
         db.audit(conn, user["username"], "backup_created", path.name if path else "")
     return {"name": path.name if path else None}
+
+
+@app.get("/api/admin/release")
+def release_status(user=Depends(auth.require_superadmin)):
+    return release.status(ENV_LABEL)
+
+
+@app.post("/api/admin/release", status_code=202)
+def release_start(user=Depends(auth.require_superadmin)):
+    """Testumgebung → Produktion: startet in GitHub den Ablauf «Freigabe» (prüft, merged, rollt aus)."""
+    st = release.status(ENV_LABEL)
+    if not st["available"]:
+        raise HTTPException(409, st["reason"])
+    try:
+        release.dispatch(user["username"])
+    except ValueError as err:
+        raise HTTPException(409, str(err)) from err
+    with db.tx() as conn:
+        db.audit(conn, user["username"], "release_requested", st["commit"])
+    return {"started": True, "commit": st["commit"], "actionsUrl": st["actionsUrl"]}
 
 
 @app.get("/api/admin/audit")

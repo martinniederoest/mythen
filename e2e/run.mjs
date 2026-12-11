@@ -507,6 +507,33 @@ try {
     expect(!(await page.locator('#envBanner').count()), 'Balken im echten System');
   });
 
+  await step('E2E-34 Freigabe-Knopf in der Testumgebung', async () => {
+    const sha = 'b'.repeat(40);
+    let posted = 0;
+    await page.route('**/healthz', async (route) => {
+      const res = await route.fetch();
+      return route.fulfill({ response: res, json: { ...(await res.json()), environment: 'TESTUMGEBUNG' } });
+    });
+    await page.route('**/api/admin/release', (route) => {
+      if (route.request().method() === 'POST') {
+        posted += 1;
+        return route.fulfill({ status: 202, json: { started: true, commit: sha, actionsUrl: 'https://github.com/martinniederoest/mythen/actions/workflows/freigabe.yml' } });
+      }
+      return route.fulfill({ json: { available: true, reason: '', commit: sha, actionsUrl: '' } });
+    });
+    await page.reload();
+    await page.click('#envBanner .release-btn');
+    await page.waitForSelector('#envBanner:has-text("Freigabe gestartet")');
+    expect(posted === 1, 'Freigabe nicht ausgelöst');
+    await page.unroute('**/api/admin/release');
+    await page.reload();
+    await page.waitForSelector('#envBanner:has-text("Freigabe nicht möglich")');
+    expect(!(await page.locator('#envBanner .release-btn').count()), 'Knopf ohne Token');
+    await page.unroute('**/healthz');
+    await page.reload();
+    await page.waitForSelector('#nav');
+  });
+
   let viewerPw;
   await step('E2E-12 Benutzer anlegen (Leser)', async () => {
     await go('users');

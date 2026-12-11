@@ -3,7 +3,7 @@
 Stand 11.12.2026. Alle Tests laufen im CI bei jedem Push und Pull Request; das Image für agadi.ch wird nur gebaut,
 wenn beide Teile grün sind.
 
-- **Server-Tests** (pytest): `python -m pytest -q` – 104 Tests. Die Suite schlägt fehl, wenn ein API-Endpunkt in
+- **Server-Tests** (pytest): `python -m pytest -q` – 105 Tests. Die Suite schlägt fehl, wenn ein API-Endpunkt in
   keinem Test aufgerufen wird (`tests/conftest.py`, Endpunkt-Abdeckung).
 - **Browser-Tests** (Playwright): `node e2e/run.mjs` – startet einen eigenen Server mit Wegwerf-Datenbank.
   Lokal: `PYTHON=.venv/bin/python node e2e/run.mjs` (Playwright muss installiert sein).
@@ -116,6 +116,7 @@ wenn beide Teile grün sind.
 | test_backup_before_update_daily_weekly_and_pruning | Sicherung vor Update nur bei neuem Code, Tages- und Wochensicherung, Aufbewahrung, Sicherung ist lesbar und vollständig |
 | test_restore_brings_back_old_state_and_saves_current | Zurückspielen im laufenden Betrieb, Stand davor wird gesichert, ungültige Namen abgelehnt |
 | test_backup_endpoints_only_for_system_admins | Sicherungen ansehen und auslösen nur als Systemadmin, im Protokoll |
+| test_release_from_test_system | Freigabe-Knopf: nur Systemadmin, nur Testumgebung mit Commit und Token, startet freigabe.yml für genau diesen Commit, Token nie in Antworten, Drosselung, Protokoll |
 | test_environment_label_for_test_system | Testumgebung meldet ihren Namen in `/healthz` (roter Balken), das echte System nicht |
 
 ## Browser (`e2e/run.mjs`)
@@ -155,3 +156,4 @@ wenn beide Teile grün sind.
 | E2E-31 | Server kurz weg (Update): Speichern wird wiederholt, nichts geht verloren |
 | E2E-32 | Hinweis auf neue App-Version; Sicherung von Hand, Liste der Sicherungen |
 | E2E-33 | Roter Balken «TESTUMGEBUNG» nur, wenn `/healthz` eine Umgebung meldet |
+| E2E-34 | Freigabe-Knopf im Balken: Rückfrage, Freigabe gestartet mit Link; ohne Token Hinweis statt Knopf |

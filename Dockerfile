@@ -12,6 +12,10 @@ RUN pip install --no-cache-dir -r requirements.txt \
 COPY app ./app
 COPY web ./web
 
+# Commit, aus dem das Image gebaut wurde (CI: build-arg) – für den Freigabe-Knopf der Testumgebung
+ARG MYTHEN_COMMIT=""
+ENV MYTHEN_COMMIT=$MYTHEN_COMMIT
+
 USER mythen
 VOLUME /data
 EXPOSE 8000

@@ -24,6 +24,22 @@ Jeder Pull Request aus diesem Repo wird nach grünen Tests in die Testumgebung a
 - Es gibt nur eine Testumgebung: laufen zwei Pull Requests gleichzeitig, zeigt sie den zuletzt ausgerollten.
 - Pull Requests aus Forks werden weder gebaut noch ausgerollt.
 
+### Freigabe-Knopf «Auf Produktion übernehmen» (seit 11.12.2026)
+
+Systemadmins sehen im roten Balken der Testumgebung den Knopf. Er startet den Ablauf `.github/workflows/freigabe.yml`
+mit dem Commit, den die Testumgebung zeigt. Der Ablauf läuft mit dem Code von `main` und prüft selbst:
+
+1. Ein offener Pull Request aus diesem Repo hat genau diesen Stand (kein neuerer Push, `main` nicht weitergelaufen).
+2. `test`, `e2e` und `deploy-test` sind grün; der Pull Request lässt sich mergen.
+
+Dann merged er (Commit-Text nennt, wer freigegeben hat) und startet die CI auf `main`, die wie immer ausrollt.
+Lehnt er ab, steht der Grund in GitHub unter Actions → Freigabe. In der App steht der Klick im Protokoll
+(`release_requested`).
+
+Der Token `MYTHEN_RELEASE_TOKEN` liegt nur im Container `mythen-test` und darf nur Abläufe starten (fine-grained,
+nur Repo mythen, «Actions: Read and write»), nicht mergen und keinen Code lesen. Den Commit kennt das Image aus dem
+Build (`MYTHEN_COMMIT`). Fehlt eines davon, zeigt der Balken «Freigabe nicht möglich» mit Grund.
+
 ### Einmalige Einrichtung (Reihenfolge)
 
 1. Repo `mythen`: erster Push auf `main` → CI baut das Image.
@@ -40,6 +56,8 @@ Jeder Pull Request aus diesem Repo wird nach grünen Tests in die Testumgebung a
 | `MYTHEN_DB` | `data/mythen.db` (Docker: `/data/mythen.db`) | SQLite-Datei |
 | `MYTHEN_BASE_PATH` | leer | Pfad hinter dem Proxy, z. B. `/mythen`; begrenzt das Anmelde-Cookie darauf |
 | `MYTHEN_COOKIE_SECURE` | `true` | Cookie nur über HTTPS; lokal ohne HTTPS `false` |
+| `MYTHEN_RELEASE_TOKEN` | leer | Nur Testumgebung: Token für den Freigabe-Knopf (nur Abläufe starten) |
+| `MYTHEN_COMMIT` | vom Build | Commit des Images (CI setzt ihn), für den Freigabe-Knopf |
 | `MYTHEN_ENV_LABEL` | leer | Name der Umgebung, z. B. `TESTUMGEBUNG`: roter Balken oben, steht auch in `/healthz` |
 | `MYTHEN_SESSION_DAYS` | `14` | Dauer einer Anmeldung |
 | `MYTHEN_MAX_UPLOAD_MB` | `10` | Grösste Excel-Datei |
