@@ -115,4 +115,4 @@ wenn beide Teile grün sind.
 | E2E-20 | Prozesslandkarte je Prozess und je Ebene auf- und zuklappen, Zustand bleibt, Suche zeigt Treffer mit übergeordneten Prozessen |
 | E2E-21 | 10 / 50 / 200 Prozesse: Landkarte klappt in unter 3 s auf, Matrix nach Ebene filtern, Excel-Rundlauf |
 | E2E-23 | Zugriff je Mandant: Konto für alle Mandanten, Warnung bei ähnlichem Namen (Tippfehler), Zugriff ein-/ausschliessen, überall ändern, Mandant mit übernommenen Zugriffen |
-| E2E-22 | Capability-Roadmap: Zeitraum im Steckbrief pflegen, Balken mit Status, Filter Ebene L0–L3 und Teilbaum, Projekte einblenden |
+| E2E-22 | Capability-Roadmap: je Capability die Systeme mit Lifecycle-Phasen (Plan, Aktiv, Phase-out, End of Life), Filter L0–L3, Teilbaum, nur mit Systemen, Ausbau und Projekte einblenden |

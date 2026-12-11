@@ -173,9 +173,12 @@ export function buildTimelineChart(items) {
 
   items.forEach((item) => {
     if (item.kind === 'header') {
-      const row = el('div', { class: 'roadmap-row roadmap-section' });
-      const label = el('div', { class: 'roadmap-section-label', text: item.label });
+      const row = el('div', { class: 'roadmap-row roadmap-section' + (item.rowClass ? ` ${item.rowClass}` : '') });
+      const label = item.sublabel
+        ? el('div', { class: 'roadmap-section-label' }, [el('div', { text: item.label }), el('div', { class: 'roadmap-label-sub', text: item.sublabel })])
+        : el('div', { class: 'roadmap-section-label', text: item.label });
       if (item.color) label.style.borderLeftColor = item.color;
+      if (item.indent) label.style.paddingLeft = `${0.6 + item.indent}rem`;
       row.appendChild(label);
       // empty track: the section row gets the full scroll width, so its sticky label stays visible
       row.appendChild(el('div', { class: 'roadmap-track roadmap-track-empty' }));
@@ -201,16 +204,15 @@ export function buildTimelineChart(items) {
       cell.style.gridRow = '1';
       track.appendChild(cell);
     }
-    const startIdx = (item.start.getFullYear() - minDate.getFullYear()) * 12 + (item.start.getMonth() - minDate.getMonth());
-    const endIdx = (item.end.getFullYear() - minDate.getFullYear()) * 12 + (item.end.getMonth() - minDate.getMonth());
-    const bar = el('div', {
-      class: `roadmap-bar ${item.statusClass}`,
-      text: item.barText ?? item.label,
-      title: item.tooltip || item.label
+    const idx = (d) => (d.getFullYear() - minDate.getFullYear()) * 12 + (d.getMonth() - minDate.getMonth());
+    // Mehrere Abschnitte je Zeile (z. B. Lifecycle-Phasen einer Applikation) oder ein einzelner Balken
+    const segments = item.segments || [{ start: item.start, end: item.end, statusClass: item.statusClass, text: item.barText ?? item.label, tooltip: item.tooltip || item.label }];
+    segments.forEach((seg) => {
+      const bar = el('div', { class: `roadmap-bar ${seg.statusClass}${item.segments ? ' roadmap-seg' : ''}`, text: seg.text ?? '', title: seg.tooltip || seg.text || item.label });
+      bar.style.gridColumn = `${idx(seg.start) + 1} / ${Math.max(idx(seg.end), idx(seg.start)) + 2}`;
+      bar.style.gridRow = '1';
+      track.appendChild(bar);
     });
-    bar.style.gridColumn = `${startIdx + 1} / ${endIdx + 2}`;
-    bar.style.gridRow = '1';
-    track.appendChild(bar);
     row.appendChild(track);
     container.appendChild(row);
   });

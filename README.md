@@ -38,9 +38,10 @@ localStorage). Neu:
   zum Zuordnen (eine Capability in beliebig vielen Prozessen), eigene Excel-Datei nur für Prozesse (Vorlage, Export,
   Import ersetzt nur die Prozesse; Capabilities über ihren Namen). Mehr als 3 Ebenen werden abgelehnt.
   Die Landkarte ist je Prozess und je Ebene auf- und zuklappbar, mit Suche (ausgelegt auf 10 / 50 / 200 Prozesse).
-- **Capability-Roadmap:** Capabilities auf der Zeitachse (Ausbau ab/bis, Zielreifegrad, Roadmap-Status, auch in
-  Excel), filterbar nach Ebene L0–L3 und Teilbaum; ohne gepflegten Zeitraum optional aus den Projekten abgeleitet,
-  Projekte als eigene Zeilen einblendbar.
+- **Capability-Roadmap:** Zeitachse mit den Business Capabilities und darunter den zugeordneten IT-Systemen mit
+  ihren Lifecycle-Phasen (Plan, Aktiv, Phase-out, End of Life aus den Lifecycle-Daten der Applikationen); filterbar
+  nach Ebene L0–L3 und Teilbaum, optional mit Systemen der Unter-Capabilities, dem geplanten Ausbau der Capability
+  (Ausbau ab/bis, Zielreifegrad, Roadmap-Status, auch in Excel) und den Projekten.
 - **Tests:** [docs/testfaelle.md](docs/testfaelle.md) (Server- und Browser-Tests), Pen-Test:
   [docs/pentest-2026-12-10.md](docs/pentest-2026-12-10.md).
 
