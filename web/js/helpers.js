@@ -183,15 +183,18 @@ export function buildTimelineChart(items) {
       return;
     }
 
-    const row = el('div', { class: 'roadmap-row' });
+    const row = el('div', { class: 'roadmap-row' + (item.rowClass ? ` ${item.rowClass}` : '') });
+    let labelEl;
     if (item.sublabel) {
-      row.appendChild(el('div', { class: 'roadmap-label roadmap-label-stacked' }, [
+      labelEl = el('div', { class: 'roadmap-label roadmap-label-stacked' }, [
         el('div', { class: 'roadmap-label-main', text: item.label }),
         el('div', { class: 'roadmap-label-sub', text: item.sublabel })
-      ]));
+      ]);
     } else {
-      row.appendChild(el('div', { class: 'roadmap-label', text: item.label }));
+      labelEl = el('div', { class: 'roadmap-label', text: item.label });
     }
+    if (item.indent) labelEl.style.paddingLeft = `${0.6 + item.indent}rem`;
+    row.appendChild(labelEl);
     const track = el('div', { class: 'roadmap-track' });
     for (let i = 0; i < totalMonths; i += 1) {
       const cell = el('div', { class: 'roadmap-month' + (i === todayIdx ? ' roadmap-today' : '') });
@@ -202,7 +205,7 @@ export function buildTimelineChart(items) {
     const endIdx = (item.end.getFullYear() - minDate.getFullYear()) * 12 + (item.end.getMonth() - minDate.getMonth());
     const bar = el('div', {
       class: `roadmap-bar ${item.statusClass}`,
-      text: item.label,
+      text: item.barText ?? item.label,
       title: item.tooltip || item.label
     });
     bar.style.gridColumn = `${startIdx + 1} / ${endIdx + 2}`;

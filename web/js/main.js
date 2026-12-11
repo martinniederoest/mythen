@@ -11,6 +11,7 @@ import { render as renderApplications } from './views/applications.js';
 import { render as renderCapabilities } from './views/capabilities.js';
 import { render as renderProjects } from './views/projects.js';
 import { render as renderRoadmap } from './views/roadmap.js';
+import { renderCapabilityRoadmap } from './views/capabilityRoadmap.js';
 import { render as renderZielbild } from './views/zielbild.js';
 import { render as renderTimeMatrix } from './views/timeMatrix.js';
 import { render as renderCriticality } from './views/criticality.js';
@@ -49,6 +50,7 @@ function registerRoutes(user, tenant) {
   router.register('/projects', renderProjects, 'Projects', 'Kern');
   router.register('/epics', renderEpics, 'Epics', 'Kern');
   router.register('/roadmap', renderRoadmap, 'Roadmap', 'Kern');
+  router.register('/capability-roadmap', renderCapabilityRoadmap, 'Capability-Roadmap', 'Kern');
   router.register('/zielbild', renderZielbild, 'Zielbild', 'Kern');
 
   router.register('/objectives', sheetView('objectives'), 'Strategische Ziele', 'Strategie & Geschäft');

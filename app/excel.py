@@ -64,7 +64,11 @@ SHEETS: list[Sheet] = [
         Col("Beschreibung", "description"),
         Col("Reifegrad (1-5)", "maturity", "int", default=None, min=1, max=5),
         Col("Strategische Bedeutung", "strategicImportance", "enum", options=model.CRITICALITY_LEVELS, default=""),
-    ], hint="Business Capabilities; Hierarchie über die Spalte 'Übergeordnete Capability' (Name)."),
+        Col("Zielreifegrad (1-5)", "targetMaturity", "int", default=None, min=1, max=5),
+        Col("Ausbau ab", "plannedStart", "date"),
+        Col("Ausbau bis", "plannedEnd", "date"),
+        Col("Roadmap-Status", "roadmapStatus", "enum", options=model.CAPABILITY_ROADMAP_STATUSES, default=""),
+    ], hint="Business Capabilities; Hierarchie über die Spalte 'Übergeordnete Capability' (Name). Ausbau ab/bis für die Capability-Roadmap."),
     Sheet("Komponenten", "components", [
         Col("Name", "name", required=True),
         Col("Kategorie", "category", "enum", options=model.COMPONENT_CATEGORIES, default="Database"),

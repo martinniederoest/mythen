@@ -463,9 +463,24 @@ def _add_more_attributes(data, caps, apps, comps, vend, projs) -> None:
     Ansprechperson und Website je Vendor, Projektleitung und Fortschritt, Epic-Status, Risiko-Massnahmen,
     Beschreibungen von Segmenten und Zielbildern sowie Bemerkungen auf allen Objekten."""
     levels = model.CRITICALITY_LEVELS
+    # vierte Ebene (L3) für die Capability-Roadmap (11.12.2026)
+    by_name = {c["name"]: c for c in data["capabilities"]}
+    for name, parent in (("Störungsmeldung erfassen", "Störungsmanagement"), ("Störungsanalyse", "Störungsmanagement"),
+                         ("Schaltprogramm erstellen", "Schaltauftragsmanagement")):
+        if parent in by_name:
+            data["capabilities"].append({"id": model.uid(), "name": name, "parentId": by_name[parent]["id"],
+                                         "description": f"Teilfähigkeit von {parent}."})
     for i, c in enumerate(data["capabilities"]):
         c["maturity"] = i % 5 + 1
         c["strategicImportance"] = levels[i % len(levels)]
+        # Capability-Roadmap (11.12.2026): Ausbau-Zeitraum, Zielreifegrad und Status für die meisten Capabilities
+        if i % 4 != 3:
+            year, month = 2026 + i % 3, (i * 5) % 12 + 1
+            c["plannedStart"] = f"{year}-{month:02d}-01"
+            end_month = (month + 5 + i % 7) % 12 + 1
+            c["plannedEnd"] = f"{year + 1 + (i % 2)}-{end_month:02d}-28"
+            c["targetMaturity"] = min(5, c["maturity"] + 1 + i % 2)
+            c["roadmapStatus"] = model.CAPABILITY_ROADMAP_STATUSES[i % 3]
     versions = {"Oracle Database 12c": "12.2", "PostgreSQL 16": "16.4", ".NET Framework 4.8": "4.8.1",
                 "Spring Boot 3.3": "3.3.5", "Windows Server 2016": "1607", "Red Hat Enterprise Linux 9": "9.4",
                 "IBM MQ 9.1": "9.1.0", "Apache Kafka 3.8": "3.8.0", "Java 8": "8u421", "Python 3.13": "3.13.1",

@@ -385,3 +385,40 @@ def test_process_excel_with_realistic_volume():
     assert levels == [10, 50, 200]
     assert by_name["Prozess 10.5.4"]["parentId"] == by_name["Prozess 10.5"]["id"]
     assert len(by_name["Prozess 3.2.1"]["capabilityIds"]) == 2
+
+
+def test_capability_roadmap_columns():
+    """Capability-Roadmap (11.12.2026): Zielreifegrad, Ausbau ab/bis und Roadmap-Status gehen per Excel hin und zurück."""
+    from app import sample
+    data = sample.sample_dataset()
+    caps = data["capabilities"]
+    by_id = {c["id"]: c for c in caps}
+
+    def depth(c):
+        n = 0
+        while c.get("parentId"):
+            c = by_id[c["parentId"]]
+            n += 1
+        return n
+
+    assert {depth(c) for c in caps} == {0, 1, 2, 3}  # L0 bis L3 in den Musterdaten
+    dated = [c for c in caps if c.get("plannedStart")]
+    assert dated and all(c["plannedEnd"] >= c["plannedStart"] for c in dated)
+    result = excel.parse_workbook(excel.build_workbook(data))
+    assert not result.errors
+    back = {c["name"]: c for c in result.data["capabilities"]}
+    for c in dated:
+        b = back[c["name"]]
+        assert (b["plannedStart"], b["plannedEnd"], b["targetMaturity"], b["roadmapStatus"]) == \
+            (c["plannedStart"], c["plannedEnd"], c["targetMaturity"], c["roadmapStatus"])
+
+    wb = load_workbook(io.BytesIO(excel.build_workbook(data)))
+    ws = wb["Capabilities"]
+    headers = [cell.value for cell in ws[1]]
+    ws.cell(row=2, column=headers.index("Roadmap-Status") + 1, value="Irgendwann")
+    ws.cell(row=2, column=headers.index("Zielreifegrad (1-5)") + 1, value=9)
+    ws.cell(row=2, column=headers.index("Ausbau ab") + 1, value="kein Datum")
+    buf = io.BytesIO()
+    wb.save(buf)
+    errors = " ".join(excel.parse_workbook(buf.getvalue()).errors)
+    assert "Roadmap-Status" in errors and "Zielreifegrad" in errors and "Ausbau ab" in errors
