@@ -69,7 +69,7 @@ def merge(base: dict, scenario: dict, current: dict) -> tuple[dict, list[dict]]:
             if i in s or i not in c:
                 continue
             if _changed_fields(item, c[i]):
-                conflicts.append({"collection": key, "id": i, "name": _name(c[i]),
+                conflicts.append({"collection": key, "id": i, "name": _name(c[i]), "kind": "removed_changed",
                                   "reason": "im Szenario entfernt, im Ist inzwischen geändert"})
             drop.add(i)
         # im Szenario geändert
@@ -80,7 +80,7 @@ def merge(base: dict, scenario: dict, current: dict) -> tuple[dict, list[dict]]:
             if not fields:
                 continue
             if i not in c:
-                conflicts.append({"collection": key, "id": i, "name": _name(item),
+                conflicts.append({"collection": key, "id": i, "name": _name(item), "kind": "changed_removed",
                                   "reason": "im Szenario geändert, im Ist inzwischen entfernt"})
                 items.append(copy.deepcopy(item))
                 continue
@@ -88,7 +88,8 @@ def merge(base: dict, scenario: dict, current: dict) -> tuple[dict, list[dict]]:
             for f in fields:
                 ist_changed = b[i].get(f) != c[i].get(f)
                 if ist_changed and c[i].get(f) != item.get(f):
-                    conflicts.append({"collection": key, "id": i, "name": _name(item), "field": f,
+                    conflicts.append({"collection": key, "id": i, "name": _name(item), "field": f, "kind": "field",
+                                      "theirs": copy.deepcopy(c[i].get(f)), "mine": copy.deepcopy(item.get(f)),
                                       "reason": "Feld im Szenario und im Ist unterschiedlich geändert"})
                 if f in item:
                     target[f] = copy.deepcopy(item[f])
@@ -96,6 +97,8 @@ def merge(base: dict, scenario: dict, current: dict) -> tuple[dict, list[dict]]:
                     target.pop(f, None)
         if drop:
             result[key] = [i for i in items if not (isinstance(i, dict) and i.get("id") in drop)]
+    if scenario.get("settings") != base.get("settings"):
+        result["settings"] = copy.deepcopy(scenario.get("settings"))
     _drop_dangling(result)
     result["version"] = model.DATA_VERSION
     return result, conflicts

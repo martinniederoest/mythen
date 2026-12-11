@@ -145,6 +145,7 @@ def _tenant_calls(t, hid=1, uid=1):
         ("PATCH", f"/api/t/{t}/users/{uid}", {"role": "viewer"}, "admin"),
         ("DELETE", f"/api/t/{t}/users/{uid}", None, "admin"),
         ("GET", f"/api/t/{t}/archimate", None, "viewer"),
+        ("GET", f"/api/t/{t}/data/state", None, "viewer"),
         ("POST", f"/api/t/{t}/reference/energie", None, "editor"),
         ("GET", f"/api/t/{t}/scenarios", None, "viewer"),
         ("POST", f"/api/t/{t}/scenarios", {"name": "Szenario Test"}, "editor"),
@@ -188,6 +189,7 @@ def test_system_endpoints_only_for_superadmin(clients):
     calls = [("GET", "/api/admin/users", None), ("POST", "/api/admin/users", {"username": "x2", "role": "admin"}),
              ("PATCH", "/api/admin/users/1", {"active": False}),
              ("GET", "/api/admin/audit", None), ("POST", "/api/tenants", {"name": "Neu"}),
+             ("GET", "/api/admin/backups", None), ("POST", "/api/admin/backups", None),
              ("PATCH", f"/api/tenants/{clients['A']}", {"name": "X"}), ("DELETE", f"/api/tenants/{clients['A']}", None)]
     for who in ("admin", "editor", "viewer", "badmin"):
         for method, path, body in calls:

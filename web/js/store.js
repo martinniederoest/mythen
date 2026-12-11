@@ -1,4 +1,5 @@
 import { api, ApiError } from './api.js';
+import { mergeLocal } from './merge.js';
 import { FACT_SHEETS, getValue, setValue, DEFAULT_DOMAINS, SEGMENT_DOMAIN, setRequiredFields } from './schema.js';
 
 const DATA_VERSION = 4;
@@ -119,15 +120,45 @@ async function init() {
   return { updatedAt: res.updatedAt, updatedBy: res.updatedBy };
 }
 
+// Fehler, bei denen sich ein neuer Versuch lohnt: Server startet gerade neu (Update), Netz kurz weg.
+function isTransient(err) {
+  return !(err instanceof ApiError) || [0, 502, 503, 504].includes(err.status);
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let retryDelay = 0;
+
 async function flush() {
   if (saving || conflict) return;
   saving = true;
   emit('saving');
+  let since = 0;
   try {
     while (dirty) {
       dirty = false;
-      const res = await api.put(dataPath(), { version: serverVersion, data: state });
+      const sent = JSON.stringify(state);
+      let res;
+      try {
+        res = await api.put(dataPath(), { version: serverVersion, data: state });
+        retryDelay = 0;
+      } catch (err) {
+        dirty = true;
+        if (!isTransient(err)) throw err;
+        // Speichern wird wiederholt (2 s, 4 s … höchstens 30 s); erst nach einer Minute als Fehler melden.
+        since = since || Date.now();
+        retryDelay = Math.min(retryDelay ? retryDelay * 2 : 2000, 30000);
+        emit(Date.now() - since > 60000 ? 'offline' : 'retrying', err.message);
+        await sleep(retryDelay);
+        continue;
+      }
       serverVersion = res.version;
+      if (res.merged) {
+        // Jemand anderes hatte inzwischen gespeichert: Der Server hat beides zusammengeführt.
+        const local = JSON.stringify(state);
+        state = local === sent ? res.data : mergeLocal(JSON.parse(sent), state, res.data);
+        if (local !== sent) dirty = true;
+        applySettings();
+        emit('merged', { by: res.mergedWith, conflicts: res.conflicts || [] });
+      }
     }
     emit('saved');
   } catch (err) {
@@ -141,6 +172,32 @@ async function flush() {
   } finally {
     saving = false;
   }
+}
+
+// Offene Browser fragen alle 30 s nach, ob jemand gespeichert hat oder eine neue App-Version läuft.
+let build = null;
+let pollTimer = null;
+
+async function poll() {
+  let st;
+  try { st = await api.get(api.t('data/state')); } catch { return; }
+  if (build === null) build = st.build;
+  else if (st.build !== build) emit('newBuild', st.build);
+  if (scenarioInfo || dirty || saving || conflict || st.version <= serverVersion) return;
+  try {
+    const res = await api.get(api.t('data'));
+    if (dirty || saving || res.version <= serverVersion) return;
+    state = needsMigration(res.data) ? migrate(res.data) : res.data;
+    serverVersion = res.version;
+    applySettings();
+    emit('remoteChange', { by: res.updatedBy });
+  } catch { /* nächster Versuch in 30 s */ }
+}
+
+function startPolling(intervalMs = 30000) {
+  if (pollTimer) return;
+  poll();
+  pollTimer = setInterval(poll, intervalMs);
 }
 
 function save() {
@@ -342,6 +399,8 @@ export const store = {
   get,
   getSettings,
   setSettings,
+  startPolling,
+  poll,
   scenario,
   setScenario,
   add,

@@ -50,7 +50,45 @@ Im `app-launcher` den Eintrag `mythenapp` auf `~/github/mythen/scripts/start-loc
 Die Daten auf dem Mac mini sind getrennt von agadi.ch. Übertragen: auf der einen Seite *Excel → Aktuelle Daten als
 Excel*, auf der anderen hochladen.
 
-## Backup
+## Gleichzeitig arbeiten und Updates (seit 11.12.2026)
 
-Die ganze App steckt in einer Datei (`mythen.db`). Sichern im laufenden Betrieb mit der SQLite-Backup-Funktion (siehe
-`agadi-app/docs/betrieb.md`). Zusätzlich hält die App die letzten 50 Datenstände (Admin → Verlauf & Protokoll).
+- **Mehrere Personen gleichzeitig:** Speichert jemand auf einem älteren Stand, führt der Server die Änderungen Feld
+  für Feld mit dem aktuellen Stand zusammen (Grundlage: die letzten 50 Stände im Verlauf). Nur wenn zwei dasselbe Feld
+  desselben Objekts ändern, gilt die zuletzt gespeicherte Eingabe; die App zeigt beide Werte, der andere Stand bleibt
+  im Verlauf. Offene Browser fragen alle 30 Sekunden nach und übernehmen fremde Änderungen («… hat Änderungen
+  gespeichert – Ansicht aktualisieren»), ohne ein offenes Formular zu stören.
+- **Updates im laufenden Betrieb:** Während des Neustarts (einige Sekunden) wiederholt der Browser das Speichern
+  selbst (2 s, 4 s … bis 30 s) und meldet erst nach einer Minute einen Fehler; die Änderungen bleiben im Browser.
+  Anmeldungen bleiben über ein Update erhalten (in der Datenbank). Läuft neuer Code, zeigt jeder offene Browser
+  «Eine neue Version der App ist da» (Kennung `build` in `/healthz`).
+
+## Sicherungen
+
+Die App sichert sich selbst, mit der SQLite-Backup-Funktion (vollständig auch im laufenden Betrieb), in den Ordner
+`backups/` neben der Datenbank (Docker: `/data/backups` im Volume, PC: `data\backups`):
+
+| Art | Wann | Aufbewahrt |
+|---|---|---|
+| `taeglich` | jede Nacht ab 01:00 UTC (bzw. beim nächsten Start) | 14 |
+| `woechentlich` | sonntags | 8 |
+| `vor-update` | beim Start mit neuem Code, **bevor** die Datenbank angepasst wird | 10 |
+| `manuell` | System › Sicherungen › «Jetzt sichern» oder `python -m app.cli backup` | 10 |
+| `vor-wiederherstellung` | automatisch vor jedem Zurückspielen | 10 |
+
+Ansehen: System › *Sicherungen* (nur Systemadmins) oder `python -m app.cli list-backups`.
+Herunterladen und Zurückspielen gibt es bewusst nicht im Browser (eine Sicherung enthält alle Konten).
+
+**Zurückspielen** (der aktuelle Stand wird vorher selbst gesichert; die App kann dabei weiterlaufen):
+
+```bash
+ssh deploy@<server>
+cd ~/agadi-app
+docker compose exec -T mythen python -m app.cli list-backups
+docker compose exec -T mythen python -m app.cli restore mythen-taeglich-2026-12-12.db
+```
+
+Danach die Benutzer die Seite neu laden lassen. Einzelne Mandanten lassen sich feiner über *Verlauf & Protokoll*
+(letzte 50 Stände je Mandant) zurückholen.
+
+Die Sicherungen liegen auf demselben Server. Eine Kopie ausser Haus (z. B. Hetzner Storage Box) ist der nächste
+Schritt (Paket D/E).

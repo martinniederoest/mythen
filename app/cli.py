@@ -3,6 +3,9 @@
   python -m app.cli create-admin <benutzername>   # new system admin (all tenants) with a one-time password (printed once)
   python -m app.cli reset-password <benutzername> # new one-time password for an existing account
   python -m app.cli list-users
+  python -m app.cli backup                        # Sicherung jetzt (backups/mythen-manuell-…db)
+  python -m app.cli list-backups
+  python -m app.cli restore <datei>               # Sicherung zurückspielen (aktueller Stand wird vorher gesichert)
 
 In Docker: docker compose exec mythen python -m app.cli create-admin martin
 """
@@ -11,7 +14,7 @@ from __future__ import annotations
 import sys
 import time
 
-from . import auth, db
+from . import auth, backup, db
 
 
 def main(argv: list[str]) -> int:
@@ -24,6 +27,27 @@ def main(argv: list[str]) -> int:
                     (r["id"],)))
                 kind = "Systemadmin" if r["is_superadmin"] else "Benutzer"
                 print(f"{r['username']:25} {kind:12} {'aktiv' if r['active'] else 'gesperrt':9} {roles}")
+        return 0
+    if argv[:1] == ["backup"]:
+        path = backup.create("manuell", time.strftime("%Y-%m-%d-%H%M%S"))
+        print(f"Gesichert: {path}")
+        return 0
+    if argv[:1] == ["list-backups"]:
+        print(f"Ordner: {backup.backup_dir()}")
+        for b in backup.list_backups():
+            stamp = time.strftime("%d.%m.%Y %H:%M", time.localtime(b["createdAt"]))
+            print(f"{b['name']:60} {stamp}  {b['size'] // 1024:>6} KB")
+        return 0
+    if len(argv) == 2 and argv[0] == "restore":
+        try:
+            safety = backup.restore(argv[1])
+        except ValueError as exc:
+            print(exc)
+            return 1
+        with db.tx() as conn:
+            db.audit(conn, "cli", "backup_restored", argv[1])
+        print(f"Zurückgespielt: {argv[1]}. Der Stand davor ist gesichert als {safety.name if safety else '-'}.")
+        print("Angemeldete Benutzer bitte die Seite neu laden lassen.")
         return 0
     if len(argv) != 2 or argv[0] not in ("create-admin", "reset-password"):
         print(__doc__)

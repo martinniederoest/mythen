@@ -4,7 +4,7 @@ import { notify } from './notify.js';
 import { renderLogin, renderPasswordForm } from './views/account.js';
 import { createExcelView } from './views/excel.js';
 import { createUsersView, createHistoryView } from './views/users.js';
-import { createTenantsView, createAccountsView, renderSystemAudit } from './views/system.js';
+import { createTenantsView, createAccountsView, renderSystemAudit, renderBackups } from './views/system.js';
 import { router } from './router.js';
 import { render as renderCapabilityMap } from './views/capabilityMap.js';
 import { render as renderApplications } from './views/applications.js';
@@ -101,6 +101,7 @@ function registerRoutes(user, tenant) {
     router.register('/tenants', createTenantsView(() => {}), 'Mandanten', 'System');
     router.register('/accounts', createAccountsView(user), 'Alle Konten & Zugriff', 'System');
     router.register('/system-audit', renderSystemAudit, 'Systemprotokoll', 'System');
+    router.register('/backups', renderBackups, 'Sicherungen', 'System');
   }
 }
 
@@ -156,9 +157,11 @@ async function boot() {
     router.register('/', createTenantsView(() => location.reload()), 'Mandanten', 'System');
     router.register('/accounts', createAccountsView(user), 'Alle Konten & Zugriff', 'System');
     router.register('/system-audit', renderSystemAudit, 'Systemprotokoll', 'System');
+    router.register('/backups', renderBackups, 'Sicherungen', 'System');
     router.register('/password', (c) => renderPasswordForm(c, { onDone: () => notify('Passwort geändert.', 'success') }), 'Passwort ändern', 'Konto');
   }
   router.start(document.getElementById('app'), document.getElementById('nav'));
+  if (tenant) store.startPolling();
 }
 
 const TENANT_KEY = 'mythen-tenant';
@@ -220,6 +223,23 @@ function setupTenantBox(user, tenant) {
   box.append(label, select);
 }
 
+// «Ansicht aktualisieren» zeigt fremde Änderungen sofort; ohne Klick bleibt ein offenes Formular unberührt.
+function refreshAction() {
+  return { label: 'Ansicht aktualisieren', onClick: () => window.dispatchEvent(new Event('hashchange')) };
+}
+
+const COLL_LABELS = Object.fromEntries(FACT_SHEETS.map((f) => [f.collection, f.label]));
+function conflictText(c) {
+  const what = `${COLL_LABELS[c.collection] || c.collection} «${c.name}»`;
+  if (c.kind === 'field') {
+    const sheet = FACT_SHEETS.find((f) => f.collection === c.collection);
+    const field = (sheet && sheet.fields.find((f) => f.key === c.field)) || { label: c.field };
+    const show = (v) => (v === undefined || v === null || v === '' ? 'leer' : Array.isArray(v) ? `${v.length} Einträge` : String(v));
+    return `${what}, ${field.label}: andere Person «${show(c.theirs)}», du «${show(c.mine)}»`;
+  }
+  return c.kind === 'removed_changed' ? `${what}: du hast es gelöscht, die andere Person geändert` : `${what}: die andere Person hat es gelöscht, du geändert (bleibt erhalten)`;
+}
+
 function setupSidebar(user, tenant) {
   const box = document.getElementById('userBox');
   box.innerHTML = '';
@@ -238,6 +258,7 @@ function setupSidebar(user, tenant) {
 
   const status = document.getElementById('saveStatus');
   let errorToast = null;
+  let newBuildShown = false;
   store.onStatus((s, detail) => {
     if (s === 'saving') status.textContent = 'Speichert …';
     if (s === 'saved') {
@@ -252,6 +273,28 @@ function setupSidebar(user, tenant) {
           action: { label: 'Nochmals', onClick: () => { errorToast.remove(); errorToast = null; store.retrySave(); } }
         });
       }
+    }
+    if (s === 'retrying') status.textContent = 'Verbindung unterbrochen – speichert gleich erneut …';
+    if (s === 'offline' && !errorToast) {
+      status.textContent = 'Nicht gespeichert';
+      errorToast = notify('Der Server ist gerade nicht erreichbar (z. B. während eines Updates). Deine Änderungen bleiben hier und werden gespeichert, sobald er wieder da ist. Seite bitte nicht schliessen.', 'error', { sticky: true });
+    }
+    if (s === 'merged') {
+      const { by, conflicts } = detail;
+      if (!conflicts.length) {
+        notify(`Zusammengeführt mit den Änderungen von ${by}.`, 'success', { action: refreshAction() });
+      } else {
+        const lines = conflicts.slice(0, 5).map(conflictText).join(' · ');
+        notify(`${by} hat gleichzeitig dieselben Angaben geändert. Es gilt deine Eingabe; der Stand von ${by} ist im Verlauf. ${lines}${conflicts.length > 5 ? ` · und ${conflicts.length - 5} weitere` : ''}`,
+          'error', { sticky: true, action: refreshAction() });
+      }
+    }
+    if (s === 'remoteChange') notify(`${detail.by || 'Jemand'} hat Änderungen gespeichert.`, 'success', { action: refreshAction() });
+    if (s === 'newBuild' && !newBuildShown) {
+      newBuildShown = true;
+      notify('Eine neue Version der App ist da. Bitte neu laden, sobald «Gespeichert» steht.', 'success', {
+        sticky: true, action: { label: 'Jetzt neu laden', onClick: () => { if (!store.hasUnsavedChanges()) location.reload(); } }
+      });
     }
     if (s === 'conflict') {
       status.textContent = 'Konflikt';

@@ -27,7 +27,7 @@ const server = spawn(python, ['-m', 'uvicorn', 'app.main:app', '--port', port], 
 
 const failures = [];
 const step = async (name, fn) => {
-  try { await fn(); console.log('ok  ', name); } catch (err) { failures.push(`${name}: ${err.message.split('\n')[0]}`); console.log('FAIL', name, '-', err.message.split('\n')[0]); }
+  try { await fn(); console.log('ok  ', name); } catch (err) { failures.push(`${name}: ${err.message.split('\n')[0]}`); console.log('FAIL', name, '-', process.env.E2E_VERBOSE ? err.message : err.message.split('\n')[0]); }
 };
 const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
 
@@ -44,7 +44,7 @@ const PAGES = ['/', 'dashboard', 'management-roadmap', 'inventory', 'application
   'process-map', 'process-matrix', 'time-matrix', 'criticality', 'redundancy', 'portfolio', 'platforms', 'interfaces', 'interface-map', 'data-objects',
   'obsolescence', 'risks', 'dependencies', 'tech-categories', 'alignment', 'costs', 'vendors', 'excel', 'data-quality',
   'decisions', 'scenarios', 'impact', 'regulatory', 'ai-systems', 'contracts',
-  'password', 'users', 'history', 'tenants', 'accounts', 'system-audit'];
+  'password', 'users', 'history', 'tenants', 'accounts', 'system-audit', 'backups'];
 
 let browser;
 try {
@@ -54,7 +54,7 @@ try {
   const page = await ctx.newPage();
   const jsErrors = [];
   page.on('pageerror', (e) => jsErrors.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error' && !/401|Unauthorized/.test(m.text())) jsErrors.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/401|Unauthorized|502 \(Bad Gateway\)/.test(m.text())) jsErrors.push(m.text()); });
   const dialogs = [];
   page.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
   const saved = () => page.waitForSelector('#saveStatus:has-text("Gespeichert")');
@@ -432,6 +432,65 @@ try {
     await page.selectOption('#tenantStart', 'energie');
     await page.click('#app form button[type=submit]');
     await page.waitForSelector('#app td:has-text("E2E Energie")');
+  });
+
+  await step('E2E-30 Zwei Fenster gleichzeitig: Änderungen werden zusammengeführt, fremde Änderungen angezeigt', async () => {
+    // beim Neuladen denselben Mandanten behalten (seit E2E-29 gibt es «E2E Energie», alphabetisch zuerst)
+    const tid = String(await page.evaluate(() => import('./js/api.js').then((m) => m.api.tenant())));
+    await page.evaluate((t) => localStorage.setItem('mythen-tenant', t), tid);
+    const other = await ctx.newPage();
+    await other.goto(base + '#/domains');
+    await other.waitForSelector('#app button:has-text("+ Domain")');
+    await go('domains');
+    await page.click('#app button:has-text("+ Domain")');
+    await page.fill('#f-name', 'Fenster Eins');
+    await page.click('#app form button[type=submit]');
+    await saved();
+    // das zweite Fenster kennt «Fenster Eins» noch nicht und speichert trotzdem
+    await other.click('#app button:has-text("+ Domain")');
+    await other.fill('#f-name', 'Fenster Zwei');
+    await other.click('#app form button[type=submit]');
+    await other.waitForSelector('.toast:has-text("Zusammengeführt mit den Änderungen von martin")');
+    await other.click('.toast:has-text("Zusammengeführt") button:has-text("Ansicht aktualisieren")');
+    await other.waitForSelector('#app a.fs-link:has-text("Fenster Eins")');
+    // das erste Fenster holt die fremde Änderung bei der nächsten Abfrage
+    await page.evaluate(() => import('./js/store.js').then((m) => m.store.poll()));
+    await page.waitForSelector('.toast:has-text("hat Änderungen gespeichert")');
+    await page.click('.toast:has-text("hat Änderungen gespeichert") button:has-text("Ansicht aktualisieren")');
+    await page.waitForSelector('#app a.fs-link:has-text("Fenster Zwei")');
+    await other.close();
+  });
+
+  await step('E2E-31 Server kurz weg (Update): Speichern wird wiederholt, nichts geht verloren', async () => {
+    let fails = 2;
+    await page.route('**/api/t/*/data', (route) => {
+      if (route.request().method() === 'PUT' && fails > 0) { fails -= 1; return route.fulfill({ status: 502, body: 'Bad Gateway' }); }
+      return route.continue();
+    });
+    await go('domains');
+    await page.click('#app button:has-text("+ Domain")');
+    await page.fill('#f-name', 'Während Update');
+    await page.click('#app form button[type=submit]');
+    await page.waitForSelector('#saveStatus:has-text("speichert gleich erneut")');
+    await page.waitForSelector('#saveStatus:has-text("Gespeichert")', { timeout: 20000 });
+    await page.unroute('**/api/t/*/data');
+    await page.reload();
+    await page.waitForSelector('#app a.fs-link:has-text("Während Update")');
+  });
+
+  await step('E2E-32 Neue App-Version wird angezeigt; Sicherungen', async () => {
+    await page.route('**/api/t/*/data/state', async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      return route.fulfill({ response: res, json: { ...body, build: 'neu123456789' } });
+    });
+    await page.evaluate(() => import('./js/store.js').then((m) => m.store.poll()));
+    await page.waitForSelector('.toast:has-text("neue Version der App")');
+    await page.unroute('**/api/t/*/data/state');
+    await go('backups');
+    await page.click('#backupNow');
+    await page.waitForSelector('#app table.backup-list td:has-text("von Hand")');
+    await page.waitForSelector('#app table.backup-list td:has-text("vor Update")');
   });
 
   let viewerPw;
