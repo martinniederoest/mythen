@@ -89,6 +89,7 @@ SHEETS: list[Sheet] = [
         Col("Jahreskosten", "annualCost", "number", default=0, min=0),
         Col("Ansprechperson", "contactPerson"),
         Col("Website", "website"),
+        Col("Kündigungsfrist (Monate)", "noticeMonths", "int", default=None, min=0, max=120),
     ]),
     Sheet("Applikationen", "applications", [
         Col("Name", "name", required=True),
@@ -114,6 +115,16 @@ SHEETS: list[Sheet] = [
         Col("Unterstützte Prozesse", "processIds", "refs", target="processes", default=[]),
         Col("Nutzende Organisationen", "organizationIds", "refs", target="organizations", default=[]),
         Col("Plattform", "platformId", "ref", target="platforms", default=None),
+        Col("Vertragsende", "contractEnd", "date"),
+        Col("Kündigungsfrist (Monate)", "noticeMonths", "int", default=None, min=0, max=120),
+        Col("Lizenzkosten pro Jahr", "licenseCost", "number", default=None, min=0),
+        Col("IT/OT", "systemType", "enum", options=model.SYSTEM_TYPES, default=""),
+        Col("Schutzbedarf", "protectionNeed", "enum", options=model.PROTECTION_NEEDS, default=""),
+        Col("Schutzniveau IKT-Minimalstandard", "ictLevel", "enum", options=model.ICT_LEVELS, default=""),
+        Col("Kritische Infrastruktur", "criticalInfrastructure", "enum", options=model.YES_NO, default=""),
+        Col("RTO (Stunden)", "rtoHours", "number", default=None, min=0),
+        Col("RPO (Stunden)", "rpoHours", "number", default=None, min=0),
+        Col("Notfall-Kontakt", "emergencyContact"),
     ], hint="Mehrere Capabilities, Vendoren, Komponenten, Prozesse oder Organisationen mit ';' trennen."),
     Sheet("Projekte", "projects", [
         Col("Name", "name", required=True),
@@ -204,6 +215,34 @@ SHEETS: list[Sheet] = [
         Col("Komponenten", "componentIds", "refs", target="components", default=[]),
         Col("Beschreibung", "description"),
     ], hint="Datenflüsse zwischen Applikationen (Namen aus dem Blatt Applikationen)."),
+    Sheet("Architekturentscheide", "decisions", [
+        Col("Nummer", "code"),
+        Col("Titel", "name", required=True),
+        Col("Status", "status", "enum", options=model.ADR_STATUSES, default="Vorgeschlagen"),
+        Col("Entscheiddatum", "decisionDate", "date"),
+        Col("Kontext", "context"),
+        Col("Optionen", "options"),
+        Col("Entscheid", "decision"),
+        Col("Konsequenzen", "consequences"),
+        Col("Applikationen", "applicationIds", "refs", target="applications", default=[]),
+        Col("Capabilities", "capabilityIds", "refs", target="capabilities", default=[]),
+        Col("Projekte", "projectIds", "refs", target="projects", default=[]),
+        Col("Ersetzt durch", "supersededById", "ref", target="decisions", default=None),
+    ], hint="Architecture Decision Records. 'Nummer' (ADR-1, ADR-2 …) leer lassen = wird fortlaufend vergeben."),
+    Sheet("KI-Register", "aiSystems", [
+        Col("Name", "name", required=True),
+        Col("Zweck", "description"),
+        Col("Anbieter", "provider"),
+        Col("Modell", "model"),
+        Col("Autonomiegrad", "autonomy", "enum", options=model.AI_AUTONOMY, default=""),
+        Col("Datenklassifizierung", "dataClassification", "enum", options=model.DATA_CLASSIFICATIONS, default=""),
+        Col("Risiko", "riskLevel", "enum", options=model.CRITICALITY_LEVELS, default=""),
+        Col("EU-AI-Act-Klasse", "aiActClass", "enum", options=model.AI_ACT_CLASSES, default=""),
+        Col("Lifecycle-Status", "lifecycleStatus", "enum", options=model.LIFECYCLE_STATUSES, default="Plan"),
+        Col("Kosten pro Jahr", "annualCost", "number", default=None, min=0),
+        Col("Läuft in Applikation", "applicationId", "ref", target="applications", default=None),
+        Col("Capabilities", "capabilityIds", "refs", target="capabilities", default=[]),
+    ], hint="KI-Systeme und Agenten mit Risiko und Einstufung nach EU AI Act."),
 ]
 
 # Felder, die jedes Blatt zusätzlich hat (wie die Steckbriefe in der App).
@@ -212,6 +251,8 @@ COMMON_COLS = [
     Col("Rechenschaftspflichtig", "accountable"),
     Col("Tags", "tags", "list", default=[]),
     Col("Bemerkungen", "notes"),
+    Col("Bestätigt am", "confirmedAt", "date"),
+    Col("Bestätigt von", "confirmedBy"),
 ]
 for _sheet in SHEETS:
     _sheet.cols.extend(COMMON_COLS)
@@ -658,6 +699,7 @@ def parse_workbook(content: bytes, only: list[str] | None = None, base: dict | N
             result.error(f"Schnittstellen: '{iface['name']}' verbindet eine Applikation mit sich selbst.")
 
     _check_levels(data, result)
+    _number_decisions(data)
 
     if partial:
         merged = base
@@ -723,8 +765,24 @@ def _drop_dangling(data: dict, replaced: list[str]) -> None:
                             and (not e.get("applicationId") or e.get("applicationId") in apps)]
 
 
+def _number_decisions(data: dict) -> None:
+    """Architekturentscheide ohne Nummer bekommen die nächste freie ADR-Nummer."""
+    decisions = data.get("decisions")
+    if not decisions:
+        return
+    used = [int(m.group(1)) for d in decisions if (m := re.fullmatch(r"ADR-(\d+)", str(d.get("code") or "")))]
+    nxt = max(used, default=0) + 1
+    for d in decisions:
+        if not d.get("code"):
+            d["code"] = f"ADR-{nxt}"
+            nxt += 1
+
+
 def keep_comments(old: dict, new: dict) -> None:
-    """Comments are not part of the Excel file: keep them for objects whose ID is still there."""
+    """Comments and tenant settings are not part of the Excel file: keep them (comments for objects whose ID is
+    still there)."""
+    if isinstance(old.get("settings"), dict) and "settings" not in new:
+        new["settings"] = old["settings"]
     for key in model.COLLECTIONS:
         old_comments = {i.get("id"): i.get("comments") for i in old.get(key, []) or []
                         if isinstance(i, dict) and i.get("comments")}

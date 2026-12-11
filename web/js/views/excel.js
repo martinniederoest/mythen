@@ -8,7 +8,8 @@ const LABELS = {
   components: 'Komponenten', vendors: 'Vendoren', riskFindings: 'Risiken', segments: 'Segmente', epics: 'Epics',
   objectives: 'Strategische Ziele', processes: 'Geschäftsprozesse', organizations: 'Organisationen',
   platforms: 'Plattformen', interfaces: 'Schnittstellen', dataObjects: 'Datenobjekte',
-  techCategories: 'Technologie-Kategorien', domains: 'Domains'
+  techCategories: 'Technologie-Kategorien', domains: 'Domains', decisions: 'Architekturentscheide',
+  aiSystems: 'KI-Register'
 };
 
 export function createExcelView(role) {
@@ -19,10 +20,29 @@ export function createExcelView(role) {
     wrapper.appendChild(el('p', { class: 'hint', text: 'Daten als Excel herunterladen oder eine ausgefüllte Excel-Datei hochladen. Die Vorlage enthält auf dem ersten Blatt eine Anleitung.' }));
     wrapper.appendChild(el('div', { class: 'form-actions' }, [
       el('button', { class: 'btn keep', text: 'Leere Vorlage herunterladen', onclick: () => api.download(api.t('excel/template')) }),
-      el('button', { class: 'btn keep', text: 'Aktuelle Daten als Excel', onclick: () => api.download(api.t('excel/export')) })
+      el('button', { class: 'btn keep', text: 'Aktuelle Daten als Excel', onclick: () => api.download(api.t('excel/export')) }),
+      el('button', { class: 'btn keep', id: 'archimateBtn', text: 'ArchiMate-Export (für Archi)', onclick: () => api.download(api.t('archimate')) })
     ]));
+    wrapper.appendChild(el('p', { class: 'hint', text: 'ArchiMate: Open-Group-Austauschformat (XML) mit allen Elementen, Beziehungen und einer Kontextsicht je Applikation. In Archi: Datei › Importieren › Open Exchange XML Model.' }));
+    if (store.scenario()) {
+      wrapper.appendChild(el('p', { class: 'hint warn', text: `Du bearbeitest das Szenario «${store.scenario().name}». Excel und ArchiMate betreffen hier das Ist; Hochladen ist im Szenario gesperrt.` }));
+      container.appendChild(wrapper);
+      return;
+    }
 
     if (canEdit) {
+      wrapper.appendChild(el('h3', { text: 'Referenzmodell Energie' }));
+      wrapper.appendChild(el('p', { class: 'hint', text: 'Ergänzt die Capability Map um eine Startvorlage für Energieversorger und Netzbetreiber (L0–L2, rund 100 Capabilities). Capabilities mit gleichem Namen werden nicht doppelt angelegt.' }));
+      wrapper.appendChild(el('button', { class: 'btn', id: 'addReference', text: 'Referenzmodell Energie ergänzen', onclick: async () => {
+        if (store.hasUnsavedChanges()) { notify('Es werden noch Änderungen gespeichert, bitte kurz warten.', 'error'); return; }
+        if (!confirm('Referenzmodell Energie zu den Capabilities hinzufügen? Der bisherige Stand bleibt im Verlauf.')) return;
+        try {
+          const res = await api.post(api.t('reference/energie'));
+          await store.init();
+          notify(`${res.added} Capabilities ergänzt.`, 'success');
+        } catch (err) { notify(err.message, 'error'); }
+      } }));
+
       wrapper.appendChild(el('h3', { text: 'Excel hochladen' }));
       wrapper.appendChild(importPanel({ path: 'excel/import', applyLabel: 'Übernehmen (ersetzt alle Daten)',
         confirmText: 'Alle Daten der App werden durch den Inhalt der Excel-Datei ersetzt. Der bisherige Stand bleibt im Verlauf. Fortfahren?' }));

@@ -17,6 +17,14 @@ export const INTERFACE_FREQUENCIES = ['Echtzeit', 'Stündlich', 'Täglich', 'Wö
 export const INTERFACE_TECHNOLOGIES = ['REST', 'SOAP', 'Messaging', 'Datei', 'Datenbank', 'Andere'];
 export const TECH_RESOLUTIONS = ['Standard', 'Zulässig', 'Auslaufend', 'Verboten'];
 export const LICENSE_MODELS = ['Open Source', 'Kauflizenz', 'Abonnement', 'Eigenentwicklung'];
+export const YES_NO = ['Nein', 'Ja'];
+// Architekturentscheide, KI-Register, Regulatorik (Marktanalyse 11.12.2026)
+export const ADR_STATUSES = ['Vorgeschlagen', 'Akzeptiert', 'Abgelehnt', 'Ersetzt', 'Veraltet'];
+export const AI_AUTONOMY = ['Assistenz', 'Teilautonom', 'Autonom'];
+export const AI_ACT_CLASSES = ['Unzulässig', 'Hochrisiko', 'Begrenztes Risiko', 'Minimales Risiko', 'Nicht anwendbar'];
+export const PROTECTION_NEEDS = ['Normal', 'Hoch', 'Sehr hoch'];
+export const ICT_LEVELS = ['A', 'B', 'C'];
+export const SYSTEM_TYPES = ['IT', 'OT'];
 export const CAPABILITY_ROADMAP_STATUSES = ['Geplant', 'In Umsetzung', 'Umgesetzt', 'Zurückgestellt'];
 
 // Felder, die jedes Fact Sheet zusätzlich hat (im Steckbrief bearbeitbar).
@@ -119,7 +127,19 @@ export const FACT_SHEETS = [
       { key: 'organizationIds', label: 'Nutzende Organisationen', kind: 'refs', target: 'organizations', extra: true },
       { key: 'platformId', label: 'Plattform', kind: 'ref', target: 'platforms', extra: true },
       { key: 'vendorIds', label: 'Vendoren', kind: 'refs', target: 'vendors' },
-      { key: 'componentIds', label: 'IT-Komponenten', kind: 'refs', target: 'components' }
+      { key: 'componentIds', label: 'IT-Komponenten', kind: 'refs', target: 'components' },
+      // Verträge und Fristen
+      { key: 'contractEnd', label: 'Vertragsende', kind: 'date', extra: true, group: 'Vertrag' },
+      { key: 'noticeMonths', label: 'Kündigungsfrist (Monate)', kind: 'int', min: 0, max: 60, extra: true, group: 'Vertrag' },
+      { key: 'licenseCost', label: 'Lizenzkosten pro Jahr', kind: 'number', min: 0, extra: true, group: 'Vertrag' },
+      // Energie-Regulatorik (IKT-Minimalstandard, ISG)
+      { key: 'systemType', label: 'IT oder OT', kind: 'select', options: SYSTEM_TYPES, extra: true, group: 'Regulatorik' },
+      { key: 'protectionNeed', label: 'Schutzbedarf', kind: 'select', options: PROTECTION_NEEDS, extra: true, group: 'Regulatorik' },
+      { key: 'ictLevel', label: 'Schutzniveau IKT-Minimalstandard', kind: 'select', options: ICT_LEVELS, extra: true, group: 'Regulatorik' },
+      { key: 'criticalInfrastructure', label: 'Kritische Infrastruktur', kind: 'select', options: YES_NO, extra: true, group: 'Regulatorik' },
+      { key: 'rtoHours', label: 'RTO (Stunden)', kind: 'number', min: 0, extra: true, group: 'Regulatorik' },
+      { key: 'rpoHours', label: 'RPO (Stunden)', kind: 'number', min: 0, extra: true, group: 'Regulatorik' },
+      { key: 'emergencyContact', label: 'Notfall-Kontakt', kind: 'text', extra: true, group: 'Regulatorik' }
     ]
   },
   {
@@ -190,7 +210,8 @@ export const FACT_SHEETS = [
       { key: 'contractEnd', label: 'Vertragsende', kind: 'date' },
       { key: 'annualCost', label: 'Jahreskosten', kind: 'number', min: 0 },
       { key: 'contactPerson', label: 'Ansprechperson', kind: 'text', extra: true },
-      { key: 'website', label: 'Website', kind: 'text', extra: true }
+      { key: 'website', label: 'Website', kind: 'text', extra: true },
+      { key: 'noticeMonths', label: 'Kündigungsfrist (Monate)', kind: 'int', min: 0, max: 60, extra: true }
     ]
   },
   {
@@ -233,6 +254,43 @@ export const FACT_SHEETS = [
       { key: 'probability', label: 'Eintrittswahrscheinlichkeit', kind: 'select', options: LEVELS, extra: true },
       { key: 'mitigation', label: 'Massnahmen', kind: 'textarea', extra: true },
       { key: 'dueDate', label: 'Fällig bis', kind: 'date', extra: true }
+    ]
+  },
+  {
+    collection: 'decisions', label: 'Architekturentscheid', plural: 'Architekturentscheide', route: '/decisions', generic: true,
+    autoCode: 'ADR',
+    hint: 'Architekturentscheide (ADR) mit fester Nummer: Kontext, geprüfte Optionen, Entscheid und Folgen, verknüpft mit Applikationen, Capabilities und Projekten.',
+    fields: [
+      { key: 'code', label: 'Nummer', kind: 'text', readonly: true },
+      { key: 'name', label: 'Titel', kind: 'text', required: true },
+      { key: 'status', label: 'Status', kind: 'select', options: ADR_STATUSES, default: 'Vorgeschlagen' },
+      { key: 'decisionDate', label: 'Entschieden am', kind: 'date' },
+      { key: 'context', label: 'Kontext und Problem', kind: 'textarea' },
+      { key: 'options', label: 'Geprüfte Optionen', kind: 'textarea' },
+      { key: 'decision', label: 'Entscheid', kind: 'textarea' },
+      { key: 'consequences', label: 'Folgen', kind: 'textarea' },
+      { key: 'applicationIds', label: 'Applikationen', kind: 'refs', target: 'applications' },
+      { key: 'capabilityIds', label: 'Capabilities', kind: 'refs', target: 'capabilities' },
+      { key: 'projectIds', label: 'Projekte', kind: 'refs', target: 'projects' },
+      { key: 'supersededById', label: 'Ersetzt durch', kind: 'ref', target: 'decisions' }
+    ]
+  },
+  {
+    collection: 'aiSystems', label: 'KI-System', plural: 'KI-Register', route: '/ai-systems', generic: true,
+    hint: 'KI-Systeme und Agenten mit Anbieter, Modell, Autonomiegrad, Daten, Risiko und Klasse nach EU AI Act.',
+    fields: [
+      { key: 'name', label: 'Name', kind: 'text', required: true },
+      { key: 'description', label: 'Zweck', kind: 'textarea' },
+      { key: 'provider', label: 'Anbieter', kind: 'text' },
+      { key: 'model', label: 'Modell', kind: 'text' },
+      { key: 'autonomy', label: 'Autonomiegrad', kind: 'select', options: AI_AUTONOMY, default: 'Assistenz' },
+      { key: 'dataClassification', label: 'Verarbeitete Daten', kind: 'select', options: DATA_CLASSIFICATIONS, default: 'Intern' },
+      { key: 'riskLevel', label: 'Risiko', kind: 'select', options: LEVELS, default: 'Medium' },
+      { key: 'aiActClass', label: 'Klasse EU AI Act', kind: 'select', options: AI_ACT_CLASSES, default: 'Minimales Risiko' },
+      { key: 'lifecycleStatus', label: 'Lifecycle-Status', kind: 'select', options: LIFECYCLE_STATUSES, default: 'Active' },
+      { key: 'annualCost', label: 'Kosten pro Jahr', kind: 'number', min: 0 },
+      { key: 'applicationId', label: 'Läuft in Applikation', kind: 'ref', target: 'applications' },
+      { key: 'capabilityIds', label: 'Capabilities', kind: 'refs', target: 'capabilities' }
     ]
   },
   {
@@ -323,13 +381,38 @@ export function isFilled(value) {
 // Vollständigkeit 0..100 über die Attribute des Typs plus Verantwortlich (wie die Completion in LeanIX).
 // Folgefelder, die nur in bestimmten Phasen Sinn ergeben (Phase-Out, Retired, Nachfolger), zählen nicht.
 const OPTIONAL_KEYS = new Set(['parentId', 'lifecycleDates.phaseOutFrom', 'lifecycleDates.retiredFrom',
-  'successorApplicationId', 'eosDate', 'riskNotes', 'platformId', 'componentIds', 'url', 'website', 'dueDate']);
+  'successorApplicationId', 'eosDate', 'riskNotes', 'platformId', 'componentIds', 'url', 'website', 'dueDate',
+  // Verträge und Regulatorik haben eigene Prüflisten (Verträge & Fristen, Regulatorik)
+  'contractEnd', 'noticeMonths', 'licenseCost', 'systemType', 'protectionNeed', 'ictLevel', 'criticalInfrastructure',
+  'rtoHours', 'rpoHours', 'emergencyContact', 'supersededById', 'decisionDate', 'code', 'applicationId']);
+
+// Aktualität: ein Objekt gilt als veraltet, wenn es länger als CONFIRM_MONTHS nicht bestätigt wurde.
+export const CONFIRM_MONTHS = 12;
+export function freshness(item, now = new Date()) {
+  if (!item.confirmedAt) return { state: 'never', label: 'nie bestätigt' };
+  const d = new Date(item.confirmedAt);
+  const limit = new Date(d.getFullYear(), d.getMonth() + CONFIRM_MONTHS, d.getDate());
+  return limit < now ? { state: 'stale', label: `veraltet (bestätigt ${item.confirmedAt})` } : { state: 'ok', label: `bestätigt ${item.confirmedAt}${item.confirmedBy ? ` von ${item.confirmedBy}` : ''}` };
+}
+
+// Pflichtfelder je Typ: vom Mandanten festgelegt (Einstellung im Datenstand), sonst alle üblichen Attribute.
+let requiredOverride = {};
+export function setRequiredFields(map) {
+  requiredOverride = map && typeof map === 'object' ? map : {};
+}
+export function defaultRequiredKeys(sheet) {
+  return sheet.fields.filter((f) => !OPTIONAL_KEYS.has(f.key) && !f.readonly).map((f) => f.key).concat(['responsible']);
+}
+export function requiredKeys(sheet) {
+  const custom = requiredOverride[sheet.collection];
+  return Array.isArray(custom) && custom.length ? custom : defaultRequiredKeys(sheet);
+}
 
 export function completeness(item, sheet) {
-  const keys = sheet.fields.filter((f) => !OPTIONAL_KEYS.has(f.key)).map((f) => f.key).concat(['responsible']);
+  const keys = requiredKeys(sheet);
   const missing = keys.filter((k) => !isFilled(getValue(item, k)));
   const score = Math.round(((keys.length - missing.length) / keys.length) * 100);
-  const labels = missing.map((k) => (sheet.fields.find((f) => f.key === k) || COMMON_FIELDS.find((f) => f.key === k)).label);
+  const labels = missing.map((k) => (sheet.fields.find((f) => f.key === k) || COMMON_FIELDS.find((f) => f.key === k) || { label: k }).label);
   return { score, missing: labels };
 }
 

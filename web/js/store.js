@@ -1,7 +1,7 @@
 import { api, ApiError } from './api.js';
-import { FACT_SHEETS, getValue, setValue, DEFAULT_DOMAINS, SEGMENT_DOMAIN } from './schema.js';
+import { FACT_SHEETS, getValue, setValue, DEFAULT_DOMAINS, SEGMENT_DOMAIN, setRequiredFields } from './schema.js';
 
-const DATA_VERSION = 3;
+const DATA_VERSION = 4;
 
 const LIFECYCLE_STATUSES = ['Plan', 'Active', 'PhaseOut', 'Retired'];
 const PROJECT_STATUSES = ['Planned', 'Active', 'Done'];
@@ -80,13 +80,42 @@ function onStatus(fn) {
   listeners.add(fn);
 }
 
+// Szenario-Modus: Statt des Ist bearbeitet die ganze App eine Kopie (Szenario). Gewählt pro Browser-Tab.
+let scenarioInfo = null;
+const scenarioKey = () => `mythen-scenario-${api.tenant()}`;
+
+function dataPath() {
+  return api.t(scenarioInfo ? `scenarios/${scenarioInfo.id}/data` : 'data');
+}
+
+function scenario() {
+  return scenarioInfo;
+}
+
+function setScenario(id) {
+  if (id) sessionStorage.setItem(scenarioKey(), String(id));
+  else sessionStorage.removeItem(scenarioKey());
+}
+
 async function init() {
-  const res = await api.get(api.t('data'));
+  const wanted = Number(sessionStorage.getItem(scenarioKey())) || null;
+  scenarioInfo = wanted ? { id: wanted } : null;
+  let res;
+  try {
+    res = await api.get(dataPath());
+  } catch (err) {
+    if (!scenarioInfo || !(err instanceof ApiError) || err.status !== 404) throw err;
+    setScenario(null);
+    scenarioInfo = null;
+    res = await api.get(dataPath());
+  }
+  if (scenarioInfo) scenarioInfo = res.scenario;
   serverVersion = res.version;
   state = res.data;
   if (needsMigration(state)) {
     state = migrate(state);
   }
+  applySettings();
   return { updatedAt: res.updatedAt, updatedBy: res.updatedBy };
 }
 
@@ -97,7 +126,7 @@ async function flush() {
   try {
     while (dirty) {
       dirty = false;
-      const res = await api.put(api.t('data'), { version: serverVersion, data: state });
+      const res = await api.put(dataPath(), { version: serverVersion, data: state });
       serverVersion = res.version;
     }
     emit('saved');
@@ -197,6 +226,35 @@ function remove(collection, id) {
 
 let currentUser = '';
 
+function getUser() {
+  return currentUser;
+}
+
+// Datenpflege: Verantwortliche bestätigen, dass ein Objekt aktuell ist
+function confirm(collection, id) {
+  const item = get(collection, id);
+  if (!item) return null;
+  item.confirmedAt = new Date().toISOString().slice(0, 10);
+  item.confirmedBy = currentUser;
+  save();
+  return item;
+}
+
+// Einstellungen des Mandanten im Datenstand (z. B. Pflichtfelder je Typ)
+function getSettings() {
+  return (state && state.settings) || {};
+}
+
+function setSettings(patch) {
+  state.settings = { ...getSettings(), ...patch };
+  applySettings();
+  save();
+}
+
+function applySettings() {
+  setRequiredFields(getSettings().requiredFields || {});
+}
+
 function setUser(name) {
   currentUser = name;
 }
@@ -244,6 +302,7 @@ function exportData() {
 
 function replaceAll(data) {
   state = data;
+  applySettings();
   save();
 }
 
@@ -254,12 +313,14 @@ function importData(jsonString) {
     if (!Array.isArray(parsed[key])) throw new Error(`Invalid data: missing "${key}" array`);
   }
   state = migrate(parsed);
+  applySettings();
   save();
 }
 
 // Load the sample data of the "Muster AG" from the server into the current tenant (previous state stays in history).
 async function loadSample() {
   if (hasUnsavedChanges()) throw new Error('Es werden noch Änderungen gespeichert, bitte kurz warten.');
+  if (scenarioInfo) throw new Error('Im Szenario nicht möglich. Wechsle zuerst zurück zum Ist.');
   await api.post(api.t('sample'));
   await init();
 }
@@ -279,6 +340,10 @@ export const store = {
   STRATEGIC_VALUES,
   list,
   get,
+  getSettings,
+  setSettings,
+  scenario,
+  setScenario,
   add,
   update,
   remove,
@@ -288,6 +353,8 @@ export const store = {
   importData,
   loadSample,
   setUser,
+  getUser,
+  confirm,
   addComment,
   removeComment,
   snapshot,

@@ -29,8 +29,10 @@ import { createProcessMapView, createProcessMatrixView } from './views/processes
 import { FACT_SHEETS } from './schema.js';
 import { createFactSheetView, renderInventory, renderItem } from './views/factsheet.js';
 import {
-  renderDashboard, renderInterfaceMap, renderPortfolio, renderDataQuality, renderUsageMatrix, renderStrategy
+  renderDashboard, renderInterfaceMap, renderPortfolio, renderUsageMatrix, renderStrategy
 } from './views/reports.js';
+import { renderImpact, renderDataQuality, renderContracts, renderRegulatory } from './views/insights.js';
+import { createScenariosView, scenarioBanner } from './views/scenarios.js';
 
 function sheetView(collection) {
   return createFactSheetView(FACT_SHEETS.find((f) => f.collection === collection));
@@ -52,6 +54,8 @@ function registerRoutes(user, tenant) {
   router.register('/roadmap', renderRoadmap, 'Roadmap', 'Kern');
   router.register('/capability-roadmap', renderCapabilityRoadmap, 'Capability-Roadmap', 'Kern');
   router.register('/zielbild', renderZielbild, 'Zielbild', 'Kern');
+  router.register('/decisions', sheetView('decisions'), 'Architekturentscheide (ADR)', 'Kern');
+  router.register('/scenarios', createScenariosView(tenant), 'Szenarien', 'Kern');
 
   router.register('/objectives', sheetView('objectives'), 'Strategische Ziele', 'Strategie & Geschäft');
   router.register('/strategy', renderStrategy, 'Strategie-Übersicht', 'Strategie & Geschäft');
@@ -74,16 +78,20 @@ function registerRoutes(user, tenant) {
   router.register('/obsolescence', renderComponents, 'Obsoleszenz-Radar', 'Technologie & Risiko (TRM)');
   router.register('/risks', renderRisks, 'Sicherheit & Risiken', 'Technologie & Risiko (TRM)');
   router.register('/dependencies', renderDependencies, 'Abhängigkeits-Analyse', 'Technologie & Risiko (TRM)');
+  router.register('/impact', renderImpact, 'Impact-Analyse', 'Technologie & Risiko (TRM)');
+  router.register('/regulatory', renderRegulatory, 'Regulatorik Energie', 'Technologie & Risiko (TRM)');
+  router.register('/ai-systems', sheetView('aiSystems'), 'KI-Register', 'Technologie & Risiko (TRM)');
   router.register('/tech-categories', sheetView('techCategories'), 'Technologie-Kategorien', 'Technologie & Risiko (TRM)');
 
   router.register('/alignment', renderAlignment, 'Strategische Ausrichtung', 'Projekte (PPM)');
 
   router.register('/costs', renderCosts, 'Kostenübersicht', 'Kosten');
+  router.register('/contracts', renderContracts, 'Verträge & Fristen', 'Kosten');
 
   router.register('/vendors', renderVendors, 'Vendor Management', 'Vendoren');
 
   if (tenant) router.register('/excel', createExcelView(tenant.role), 'Excel Import/Export', 'Daten');
-  router.register('/data-quality', renderDataQuality, 'Datenqualität', 'Daten');
+  router.register('/data-quality', renderDataQuality, 'Datenqualität & Aktualität', 'Daten');
   router.register('/password', (c) => renderPasswordForm(c, { onDone: () => notify('Passwort geändert.', 'success') }), 'Passwort ändern', 'Konto');
   if (tenant && tenant.role === 'admin') {
     router.register('/users', createUsersView(user, tenant.name), 'Benutzer', 'Administration');
@@ -136,7 +144,9 @@ async function boot() {
   }
   authHost.hidden = true;
   layout.hidden = false;
-  document.body.classList.toggle('readonly', Boolean(tenant) && tenant.role === 'viewer');
+  const sc = tenant ? store.scenario() : null;
+  document.body.classList.toggle('readonly', Boolean(tenant) && (tenant.role === 'viewer' || (sc && sc.status !== 'offen')));
+  if (sc) router.setHeader(scenarioBanner);
   setupTenantBox(user, tenant);
   setupSidebar(user, tenant);
   if (tenant) {
@@ -255,6 +265,7 @@ function setupSidebar(user, tenant) {
 
   if (!tenant || tenant.role === 'viewer') return;
   document.getElementById('editTools').hidden = false;
+  if (store.scenario()) document.getElementById('resetBtn').hidden = true;
 
   document.getElementById('exportBtn').addEventListener('click', () => {
     const blob = new Blob([store.exportData()], { type: 'application/json' });

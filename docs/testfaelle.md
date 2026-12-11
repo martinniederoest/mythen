@@ -1,9 +1,9 @@
 # Testfälle MythenApp
 
-Stand 10.12.2026. Alle Tests laufen im CI bei jedem Push und Pull Request; das Image für agadi.ch wird nur gebaut,
+Stand 11.12.2026. Alle Tests laufen im CI bei jedem Push und Pull Request; das Image für agadi.ch wird nur gebaut,
 wenn beide Teile grün sind.
 
-- **Server-Tests** (pytest): `python -m pytest -q` – 78 Tests. Die Suite schlägt fehl, wenn ein API-Endpunkt in
+- **Server-Tests** (pytest): `python -m pytest -q` – 97 Tests. Die Suite schlägt fehl, wenn ein API-Endpunkt in
   keinem Test aufgerufen wird (`tests/conftest.py`, Endpunkt-Abdeckung).
 - **Browser-Tests** (Playwright): `node e2e/run.mjs` – startet einen eigenen Server mit Wegwerf-Datenbank.
   Lokal: `PYTHON=.venv/bin/python node e2e/run.mjs` (Playwright muss installiert sein).
@@ -89,12 +89,28 @@ wenn beide Teile grün sind.
 | test_validation_errors_do_not_echo_input | Fehlermeldungen geben keine gesendeten Werte zurück (P-03) |
 | test_no_server_banner_configured | Kein Server-Banner (P-04) |
 
+## Marktanalyse-Vorschläge (`tests/test_market_analysis.py`, 11.12.2026)
+
+| Test | Prüft |
+|---|---|
+| test_sample_has_decisions_ai_contracts_and_regulatory_values | Musterdaten: alle ADR-Status, Autonomiegrade, EU-AI-Act-Klassen, Schutzbedarf/-niveau, IT/OT, Verträge, bewusste Lücken, bestätigte und unbestätigte Objekte, gültige Verweise |
+| test_excel_roundtrip_new_sheets_and_columns | Excel-Blätter «Architekturentscheide», «KI-Register», neue Spalten (Vertrag, Regulatorik, Bestätigt am/von) hin und zurück; Mandanten-Einstellungen bleiben beim Import |
+| test_excel_numbers_new_decisions | Architekturentscheide ohne Nummer bekommen die nächste freie ADR-Nummer |
+| test_reference_model_levels_and_merge | Referenzmodell Energie: höchstens L0–L2, Ergänzen ohne Doppelte, zweites Ergänzen fügt nichts hinzu |
+| test_tenant_with_energy_template_and_add_endpoint | Mandant mit Startvorlage Energie; Ergänzen nur ab Bearbeiter, im Protokoll |
+| test_archimate_export_is_valid_exchange_format | ArchiMate-Austauschformat: eindeutige Kennungen, erlaubte Beziehungstypen, alle Verweise gültig, Reihenfolge laut Schema, Kontextsichten |
+| test_archimate_endpoint | Export ab Leser, fremder Mandant 404 |
+| test_merge_applies_scenario_changes_onto_newer_ist | Szenario-Übernahme überträgt neue, geänderte und entfernte Objekte auf ein neueres Ist, entfernt verwaiste Verweise |
+| test_merge_reports_conflicts | Konflikte bei gleichem Feld und bei «entfernt vs. geändert» |
+| test_scenario_lifecycle | Szenario anlegen, bearbeiten (Versionsprüfung), Ist unverändert, vergleichen, Konflikt → 409, mit Bestätigung übernehmen, danach gesperrt; Rollen (Leser/Bearbeiter/Admin) und IDOR mit fremdem Mandanten |
+| test_scenario_limit_and_validation | Höchstens 20 Szenarien je Mandant, Namen und Daten werden geprüft |
+
 ## Browser (`e2e/run.mjs`)
 
 | ID | Ablauf |
 |---|---|
 | E2E-01 | Anmeldung mit Fehlversuch, Einmalpasswort, Passwortwechsel |
-| E2E-02 | Alle 42 Seiten laden ohne JavaScript-Fehler |
+| E2E-02 | Alle 49 Seiten laden ohne JavaScript-Fehler |
 | E2E-03 | Dashboard mit Kennzahlen und Domains |
 | E2E-04 | Anlegen, Bearbeiten, Löschen in allen generischen Bereichen (Domains, Ziele, Prozesse, Organisationen, Plattformen, Datenobjekte, Technologie-Kategorien) |
 | E2E-05 | Pflichtfelder bei Schnittstellen |
@@ -116,3 +132,9 @@ wenn beide Teile grün sind.
 | E2E-21 | 10 / 50 / 200 Prozesse: Landkarte klappt in unter 3 s auf, Matrix nach Ebene filtern, Excel-Rundlauf |
 | E2E-23 | Zugriff je Mandant: Konto für alle Mandanten, Warnung bei ähnlichem Namen (Tippfehler), Zugriff ein-/ausschliessen, überall ändern, Mandant mit übernommenen Zugriffen |
 | E2E-22 | Capability-Roadmap: je Capability die Systeme mit Lifecycle-Phasen (Plan, Aktiv, Phase-out, End of Life), Filter L0–L3, Teilbaum, nur mit Systemen, Ausbau und Projekte einblenden |
+| E2E-24 | Kontextdiagramm im Steckbrief, Impact-Analyse mit Bezügern, Capabilities und Grafik, ein- und mehrstufig |
+| E2E-25 | Angaben bestätigen, Datenqualität je Domain und Person, Pflichtfelder je Typ einstellen (bleibt nach Neuladen) |
+| E2E-26 | Architekturentscheid bekommt fortlaufende Nummer (ADR-7), KI-Register zeigt Musterdaten |
+| E2E-27 | Verträge & Fristen (Kalender, Kosten je Capability), Regulatorik (kritische Systeme, Lückenliste) |
+| E2E-28 | Szenario anlegen, im Szenario ändern, Ist bleibt unverändert, vergleichen, übernehmen |
+| E2E-29 | ArchiMate-Export herunterladen, Referenzmodell Energie ergänzen, Mandant mit Startvorlage Energie |

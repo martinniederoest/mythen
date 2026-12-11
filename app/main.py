@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import auth, db, excel, model
+from . import archimate, auth, db, excel, model, reference, scenarios
 
 WEB_DIR = Path(os.environ.get("MYTHEN_WEB_DIR", Path(__file__).resolve().parent.parent / "web"))
 BASE_PATH = os.environ.get("MYTHEN_BASE_PATH", "").rstrip("/")
@@ -165,6 +165,7 @@ class TenantIn(BaseModel):
     name: str = Field(min_length=2, max_length=80)
     sample: bool = False
     copyAccessFrom: int | None = None  # Zugriffe (Benutzer und Rollen) aus diesem Mandanten übernehmen
+    template: str | None = Field(default=None, pattern="^(energie)$")  # Startvorlage: Referenzmodell Energie
 
 
 class TenantPatch(BaseModel):
@@ -196,11 +197,15 @@ def create_tenant(body: TenantIn, user=Depends(auth.require_superadmin)):
             if source is None:
                 raise HTTPException(status_code=404, detail="Mandant für die Zugriffe nicht gefunden.")
         tid = db.create_tenant(conn, name, sample=body.sample)
+        if body.template == "energie" and not body.sample:
+            conn.execute("UPDATE datasets SET data = ? WHERE tenant_id = ?",
+                         (json.dumps(reference.energy_dataset(), ensure_ascii=False), tid))
         copied = 0
         if source is not None:
             copied = conn.execute("INSERT INTO memberships (user_id, tenant_id, role) "
                                   "SELECT user_id, ?, role FROM memberships WHERE tenant_id = ?", (tid, source["id"])).rowcount
         db.audit(conn, user["username"], "tenant_created", name + (" (mit Musterdaten)" if body.sample else "")
+                 + (" (Referenzmodell Energie)" if body.template == "energie" and not body.sample else "")
                  + (f" (Zugriffe von {source['name']}: {copied})" if source is not None else ""), tid)
     return {"id": tid, "name": name, "role": "admin", "copiedAccess": copied}
 
@@ -304,6 +309,176 @@ def load_sample(access=Depends(auth.require("editor"))):
     with db.tx() as conn:
         version = _store_dataset(conn, access, sample_dataset(), "sample_loaded")
     return {"version": version}
+
+
+@app.post("/api/t/{tenant_id}/reference/energie")
+def add_reference_model(access=Depends(auth.require("editor"))):
+    """Ergänzt die Daten um das Referenzmodell Energie (bestehende Capabilities gleichen Namens bleiben)."""
+    with db.tx() as conn:
+        data = model.normalize(json.loads(_read_dataset(conn, access.tenant_id)["data"]))
+        added = reference.add_energy_model(data)
+        version = _store_dataset(conn, access, data, "reference_added", f"Referenzmodell Energie: {added} Capabilities")
+    return {"version": version, "added": added}
+
+
+@app.get("/api/t/{tenant_id}/archimate")
+def archimate_export(access=Depends(auth.require("viewer"))):
+    with db.tx() as conn:
+        data = model.normalize(json.loads(_read_dataset(conn, access.tenant_id)["data"]))
+    stamp = time.strftime("%Y-%m-%d")
+    xml = archimate.build_exchange(data, f"Mythen – {access.tenant['name']}")
+    name = _filename_part(access.tenant["name"])
+    return Response(xml, media_type="application/xml",
+                    headers={"Content-Disposition": f'attachment; filename="mythen-{name}-{stamp}-archimate.xml"'})
+
+
+# ---------------------------------------------------------------- Szenarien
+
+class ScenarioIn(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    description: str = Field(default="", max_length=2000)
+
+
+class ScenarioPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=80)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class ApplyIn(BaseModel):
+    force: bool = False
+
+
+def _scenario(conn, tenant_id: int, sid: int):
+    row = conn.execute("SELECT * FROM scenarios WHERE id = ? AND tenant_id = ?", (sid, tenant_id)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Szenario nicht gefunden.")
+    return row
+
+
+def _scenario_out(row, ist: dict | None = None) -> dict:
+    out = {"id": row["id"], "name": row["name"], "description": row["description"], "status": row["status"],
+           "version": row["version"], "baseVersion": row["base_version"], "createdAt": row["created_at"],
+           "createdBy": row["created_by"], "updatedAt": row["updated_at"], "updatedBy": row["updated_by"]}
+    if ist is not None:
+        out["changes"] = scenarios.summary(scenarios.diff(json.loads(row["base_data"]), json.loads(row["data"])))
+    return out
+
+
+@app.get("/api/t/{tenant_id}/scenarios")
+def list_scenarios(access=Depends(auth.require("viewer"))):
+    with db.tx() as conn:
+        ist = _read_dataset(conn, access.tenant_id)
+        rows = conn.execute("SELECT * FROM scenarios WHERE tenant_id = ? ORDER BY id DESC", (access.tenant_id,)).fetchall()
+    return {"istVersion": ist["version"], "scenarios": [_scenario_out(r, {}) for r in rows]}
+
+
+@app.post("/api/t/{tenant_id}/scenarios", status_code=201)
+def create_scenario(body: ScenarioIn, access=Depends(auth.require("editor"))):
+    with db.tx() as conn:
+        count = conn.execute("SELECT COUNT(*) FROM scenarios WHERE tenant_id = ?", (access.tenant_id,)).fetchone()[0]
+        if count >= scenarios.MAX_PER_TENANT:
+            raise HTTPException(status_code=409, detail=f"Höchstens {scenarios.MAX_PER_TENANT} Szenarien je Mandant.")
+        ist = _read_dataset(conn, access.tenant_id)
+        now = time.time()
+        sid = conn.execute(
+            "INSERT INTO scenarios (tenant_id, name, description, data, base_data, base_version, created_at, created_by,"
+            " updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (access.tenant_id, body.name.strip(), body.description.strip(), ist["data"], ist["data"], ist["version"],
+             now, access.username, now, access.username)).lastrowid
+        db.audit(conn, access.username, "scenario_created", body.name.strip(), access.tenant_id)
+        row = _scenario(conn, access.tenant_id, sid)
+    return _scenario_out(row)
+
+
+@app.patch("/api/t/{tenant_id}/scenarios/{sid}")
+def update_scenario(sid: int, body: ScenarioPatch, access=Depends(auth.require("editor"))):
+    with db.tx() as conn:
+        row = _scenario(conn, access.tenant_id, sid)
+        name = body.name.strip() if body.name is not None else row["name"]
+        desc = body.description.strip() if body.description is not None else row["description"]
+        conn.execute("UPDATE scenarios SET name = ?, description = ?, updated_at = ?, updated_by = ? WHERE id = ?",
+                     (name, desc, time.time(), access.username, sid))
+        row = _scenario(conn, access.tenant_id, sid)
+    return _scenario_out(row)
+
+
+@app.delete("/api/t/{tenant_id}/scenarios/{sid}")
+def delete_scenario(sid: int, access=Depends(auth.require("editor"))):
+    with db.tx() as conn:
+        row = _scenario(conn, access.tenant_id, sid)
+        conn.execute("DELETE FROM scenarios WHERE id = ?", (sid,))
+        db.audit(conn, access.username, "scenario_deleted", row["name"], access.tenant_id)
+    return {"ok": True}
+
+
+@app.get("/api/t/{tenant_id}/scenarios/{sid}/data")
+def get_scenario_data(sid: int, access=Depends(auth.require("viewer"))):
+    with db.tx() as conn:
+        row = _scenario(conn, access.tenant_id, sid)
+    return {"version": row["version"], "updatedAt": row["updated_at"], "updatedBy": row["updated_by"],
+            "role": access.role, "scenario": _scenario_out(row), "data": model.normalize(json.loads(row["data"]))}
+
+
+@app.put("/api/t/{tenant_id}/scenarios/{sid}/data")
+async def put_scenario_data(sid: int, request: Request, access=Depends(auth.require("editor"))):
+    raw = await request.body()
+    if len(raw) > model.MAX_DATASET_BYTES:
+        raise HTTPException(status_code=413, detail="Die Daten sind zu gross.")
+    try:
+        body = DataIn.model_validate_json(raw)
+    except Exception:
+        raise HTTPException(status_code=422, detail="Ungültige Daten.")
+    errors = model.check_dataset(model.normalize(body.data))
+    if errors:
+        raise HTTPException(status_code=422, detail="; ".join(errors[:5]))
+    with db.tx() as conn:
+        row = _scenario(conn, access.tenant_id, sid)
+        if row["status"] != "offen":
+            raise HTTPException(status_code=409, detail="Das Szenario wurde schon übernommen und ist abgeschlossen.")
+        if row["version"] != body.version:
+            raise HTTPException(status_code=409, detail=f"Das Szenario wurde inzwischen von {row['updated_by']} "
+                                                        "geändert. Bitte Seite neu laden.")
+        conn.execute("UPDATE scenarios SET data = ?, version = version + 1, updated_at = ?, updated_by = ? WHERE id = ?",
+                     (json.dumps(body.data, ensure_ascii=False), time.time(), access.username, sid))
+    return {"version": row["version"] + 1}
+
+
+@app.get("/api/t/{tenant_id}/scenarios/{sid}/compare")
+def compare_scenario(sid: int, access=Depends(auth.require("viewer"))):
+    with db.tx() as conn:
+        row = _scenario(conn, access.tenant_id, sid)
+        ist = _read_dataset(conn, access.tenant_id)
+    current = model.normalize(json.loads(ist["data"]))
+    data = model.normalize(json.loads(row["data"]))
+    base = model.normalize(json.loads(row["base_data"]))
+    _, conflicts = scenarios.merge(base, data, current)
+    return {"scenario": _scenario_out(row), "istVersion": ist["version"],
+            "istChanged": ist["version"] != row["base_version"],
+            "diff": scenarios.diff(current, data), "conflicts": conflicts}
+
+
+@app.post("/api/t/{tenant_id}/scenarios/{sid}/apply")
+def apply_scenario(sid: int, body: ApplyIn | None = None, access=Depends(auth.require("admin"))):
+    force = bool(body and body.force)
+    with db.tx() as conn:
+        row = _scenario(conn, access.tenant_id, sid)
+        if row["status"] != "offen":
+            raise HTTPException(status_code=409, detail="Das Szenario wurde schon übernommen.")
+        ist = _read_dataset(conn, access.tenant_id)
+        merged, conflicts = scenarios.merge(model.normalize(json.loads(row["base_data"])),
+                                            model.normalize(json.loads(row["data"])),
+                                            model.normalize(json.loads(ist["data"])))
+        if conflicts and not force:
+            return JSONResponse(status_code=409, content={
+                "detail": f"{len(conflicts)} Konflikt(e) mit Änderungen im Ist.", "conflicts": conflicts})
+        errors = model.check_dataset(merged)
+        if errors:
+            raise HTTPException(status_code=422, detail="; ".join(errors[:5]))
+        version = _store_dataset(conn, access, merged, "scenario_applied",
+                                 f"{row['name']}" + (f" ({len(conflicts)} Konflikte, Szenario gewinnt)" if conflicts else ""))
+        conn.execute("UPDATE scenarios SET status = 'übernommen', updated_at = ?, updated_by = ? WHERE id = ?",
+                     (time.time(), access.username, sid))
+    return {"version": version, "conflicts": len(conflicts)}
 
 
 # ---------------------------------------------------------------- Excel

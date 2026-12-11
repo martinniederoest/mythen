@@ -16,11 +16,15 @@ export function createTenantsView(onChanged) {
     wrapper.appendChild(el('h2', { text: 'Mandanten' }));
     wrapper.appendChild(el('p', { class: 'hint', text: 'Jeder Mandant hat eigene Daten, einen eigenen Verlauf und eigene Benutzer. Systemadmins sehen alle Mandanten.' }));
     const nameInput = el('input', { type: 'text', placeholder: 'Name des Mandanten', required: 'true', minlength: '2' });
-    const sampleBox = el('input', { type: 'checkbox', id: 'withSample' });
+    const startSel = el('select', { id: 'tenantStart', 'aria-label': 'Startinhalt' }, [
+      el('option', { value: '', text: 'Start: leer' }),
+      el('option', { value: 'sample', text: 'Start: Musterdaten' }),
+      el('option', { value: 'energie', text: 'Start: Referenzmodell Energie' })
+    ]);
     const copySel = el('select', { 'aria-label': 'Zugriffe übernehmen von' }, [el('option', { value: '', text: 'Benutzer: keine übernehmen' })]);
     const form = el('form', { class: 'inline-form' }, [
       nameInput,
-      el('label', { class: 'checkbox-label', for: 'withSample' }, [sampleBox, ' mit Musterdaten']),
+      startSel,
       copySel,
       el('button', { type: 'submit', class: 'btn primary', text: '+ Mandant' })
     ]);
@@ -31,10 +35,11 @@ export function createTenantsView(onChanged) {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
-        const res = await api.post('tenants', { name: nameInput.value.trim(), sample: sampleBox.checked,
+        const res = await api.post('tenants', { name: nameInput.value.trim(), sample: startSel.value === 'sample',
+          template: startSel.value === 'energie' ? 'energie' : null,
           copyAccessFrom: copySel.value ? Number(copySel.value) : null });
         nameInput.value = '';
-        sampleBox.checked = false;
+        startSel.value = '';
         notify(copySel.value ? `Mandant angelegt, ${res.copiedAccess} Zugriffe übernommen.` : 'Mandant angelegt.', 'success');
         onChanged();
         load();
