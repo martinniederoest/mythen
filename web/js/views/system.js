@@ -242,3 +242,33 @@ export function renderSystemAudit(container) {
     ]));
   }).catch((err) => notify(err.message, 'error'));
 }
+
+
+// Sicherungen (nur Systemadmins): Liste und «Jetzt sichern». Zurückholen nur auf dem Server per Befehl.
+export function renderBackups(container) {
+  const w = el('div', { class: 'view' });
+  w.appendChild(el('h2', { text: 'Sicherungen' }));
+  w.appendChild(el('p', { class: 'hint', text: 'Die App sichert die ganze Datenbank jede Nacht (14 Tage, sonntags zusätzlich 8 Wochen) und vor jedem Update (die letzten 10). Zurückholen auf dem Server mit «python -m app.cli restore <Name>» – der Stand davor wird dabei ebenfalls gesichert.' }));
+  const btn = el('button', { class: 'btn primary keep', id: 'backupNow', text: 'Jetzt sichern' });
+  const host = el('div');
+  w.append(btn, host);
+  container.appendChild(w);
+  const KIND = { taeglich: 'täglich', woechentlich: 'wöchentlich', 'vor-update': 'vor Update', manuell: 'von Hand', 'vor-wiederherstellung': 'vor Wiederherstellung' };
+  async function load() {
+    let res;
+    try { res = await api.get('admin/backups'); } catch (err) { notify(err.message, 'error'); return; }
+    host.innerHTML = '';
+    host.appendChild(el('p', { class: 'hint', text: `Ordner auf dem Server: ${res.dir}` }));
+    host.appendChild(res.backups.length ? el('table', { class: 'data-table backup-list' }, [
+      el('thead', {}, [el('tr', {}, ['Sicherung', 'Art', 'Zeit', 'Grösse'].map((h) => el('th', { text: h })))]),
+      el('tbody', {}, res.backups.map((b) => el('tr', {}, [
+        el('td', { text: b.name }), el('td', { text: KIND[b.kind] || b.kind }),
+        el('td', { text: fmtDateTime(b.createdAt) }), el('td', { text: `${Math.max(1, Math.round(b.size / 1024))} KB` })
+      ])))
+    ]) : el('p', { class: 'hint', text: 'Noch keine Sicherungen.' }));
+  }
+  btn.addEventListener('click', async () => {
+    try { const r = await api.post('admin/backups'); notify(`Gesichert: ${r.name}`, 'success'); load(); } catch (err) { notify(err.message, 'error'); }
+  });
+  load();
+}

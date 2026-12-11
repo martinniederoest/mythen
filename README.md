@@ -66,6 +66,10 @@ localStorage). Neu:
     im Ist inzwischen anders geändert, zeigt die App die Konflikte und übernimmt erst nach Bestätigung.
   - *ArchiMate-Export* (Seite *Excel*): Open-Group-Austauschformat mit Elementen, Beziehungen und einer Kontextsicht
     je Applikation, für Archi (Datei › Importieren › Open Exchange XML Model).
+- **Betrieb (11.12.2026):** gleichzeitiges Arbeiten ohne Überschreiben (Server führt Änderungen zusammen, Konflikte
+  werden angezeigt), fremde Änderungen erscheinen nach spätestens 30 s, Speichern übersteht Updates und kurze
+  Unterbrüche, Hinweis bei neuer App-Version, automatische Sicherungen (täglich, wöchentlich, vor jedem Update) mit
+  Wiederherstellung per Befehl. Details: [docs/betrieb.md](docs/betrieb.md).
 - **Tests:** [docs/testfaelle.md](docs/testfaelle.md) (Server- und Browser-Tests), Pen-Test:
   [docs/pentest-2026-12-10.md](docs/pentest-2026-12-10.md).
 
@@ -89,7 +93,7 @@ Tests: `python -m pytest -q` (nach `pip install -r requirements.txt -r requireme
 
 - `app/` – FastAPI-Server: `main.py` (API, Mandanten unter `api/t/<id>/…`), `auth.py` (Konten, Rollen, Sitzungen),
   `excel.py` (Import/Export), `sample.py` (Musterdaten), `db.py` (Schema und Migration), `cli.py`,
-  `scenarios.py` (Vergleich und Drei-Wege-Abgleich), `reference.py` (Referenzmodell Energie), `archimate.py`
+  `scenarios.py` (Vergleich und Drei-Wege-Abgleich, auch beim gleichzeitigen Speichern), `backup.py` (Sicherungen), `reference.py` (Referenzmodell Energie), `archimate.py`
 - `web/` – Browser-App (Vanilla JS, ohne Build). `js/store.js` hält die Daten und speichert über `api/data`.
 - `tests/` – API-, Rechte- und Excel-Tests.
 - Docker-Image: `ghcr.io/martinniederoest/mythen`, gebaut von `.github/workflows/ci.yml`.

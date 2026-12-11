@@ -3,7 +3,7 @@
 Stand 11.12.2026. Alle Tests laufen im CI bei jedem Push und Pull Request; das Image für agadi.ch wird nur gebaut,
 wenn beide Teile grün sind.
 
-- **Server-Tests** (pytest): `python -m pytest -q` – 97 Tests. Die Suite schlägt fehl, wenn ein API-Endpunkt in
+- **Server-Tests** (pytest): `python -m pytest -q` – 103 Tests. Die Suite schlägt fehl, wenn ein API-Endpunkt in
   keinem Test aufgerufen wird (`tests/conftest.py`, Endpunkt-Abdeckung).
 - **Browser-Tests** (Playwright): `node e2e/run.mjs` – startet einen eigenen Server mit Wegwerf-Datenbank.
   Lokal: `PYTHON=.venv/bin/python node e2e/run.mjs` (Playwright muss installiert sein).
@@ -105,12 +105,24 @@ wenn beide Teile grün sind.
 | test_scenario_lifecycle | Szenario anlegen, bearbeiten (Versionsprüfung), Ist unverändert, vergleichen, Konflikt → 409, mit Bestätigung übernehmen, danach gesperrt; Rollen (Leser/Bearbeiter/Admin) und IDOR mit fremdem Mandanten |
 | test_scenario_limit_and_validation | Höchstens 20 Szenarien je Mandant, Namen und Daten werden geprüft |
 
+## Betrieb (`tests/test_betrieb.py`, `tests/test_data.py`, 11.12.2026)
+
+| Test | Prüft |
+|---|---|
+| test_editor_saves_and_conflict | Speichern auf älterem Stand wird zusammengeführt (beide Änderungen bleiben); unbekannter Stand → 409 |
+| test_concurrent_edits_of_the_same_field | Gleiches Feld: zuletzt Gespeichertes gilt, Konflikt mit beiden Werten gemeldet; verschiedene Felder bleiben beide; geändert vs. gelöscht |
+| test_state_endpoint_for_open_browsers | Abfrage für offene Browser: Version, wer zuletzt gespeichert hat, App-Version; Rollen und fremder Mandant |
+| test_build_changes_with_code | Neue App-Version ändert die Kennung |
+| test_backup_before_update_daily_weekly_and_pruning | Sicherung vor Update nur bei neuem Code, Tages- und Wochensicherung, Aufbewahrung, Sicherung ist lesbar und vollständig |
+| test_restore_brings_back_old_state_and_saves_current | Zurückspielen im laufenden Betrieb, Stand davor wird gesichert, ungültige Namen abgelehnt |
+| test_backup_endpoints_only_for_system_admins | Sicherungen ansehen und auslösen nur als Systemadmin, im Protokoll |
+
 ## Browser (`e2e/run.mjs`)
 
 | ID | Ablauf |
 |---|---|
 | E2E-01 | Anmeldung mit Fehlversuch, Einmalpasswort, Passwortwechsel |
-| E2E-02 | Alle 49 Seiten laden ohne JavaScript-Fehler |
+| E2E-02 | Alle 50 Seiten laden ohne JavaScript-Fehler |
 | E2E-03 | Dashboard mit Kennzahlen und Domains |
 | E2E-04 | Anlegen, Bearbeiten, Löschen in allen generischen Bereichen (Domains, Ziele, Prozesse, Organisationen, Plattformen, Datenobjekte, Technologie-Kategorien) |
 | E2E-05 | Pflichtfelder bei Schnittstellen |
@@ -138,3 +150,6 @@ wenn beide Teile grün sind.
 | E2E-27 | Verträge & Fristen (Kalender, Kosten je Capability), Regulatorik (kritische Systeme, Lückenliste) |
 | E2E-28 | Szenario anlegen, im Szenario ändern, Ist bleibt unverändert, vergleichen, übernehmen |
 | E2E-29 | ArchiMate-Export herunterladen, Referenzmodell Energie ergänzen, Mandant mit Startvorlage Energie |
+| E2E-30 | Zwei Fenster gleichzeitig: Änderungen werden zusammengeführt, fremde Änderungen erscheinen im anderen Fenster |
+| E2E-31 | Server kurz weg (Update): Speichern wird wiederholt, nichts geht verloren |
+| E2E-32 | Hinweis auf neue App-Version; Sicherung von Hand, Liste der Sicherungen |

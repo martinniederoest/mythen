@@ -1,0 +1,80 @@
+"""Betrieb (11.12.2026): neue Version erkennen, fremde Änderungen abfragen, automatische Sicherungen."""
+import datetime as dt
+import sqlite3
+
+from app import backup, cli
+
+
+def test_state_endpoint_for_open_browsers(clients):
+    a, v, ed = clients["A"], clients["viewer"], clients["editor"]
+    st = v.get(f"/api/t/{a}/data/state").json()
+    assert st["version"] == 1 and st["build"] == clients["main"].BUILD and set(st) == {"version", "updatedAt", "updatedBy", "build"}
+    data = ed.get(f"/api/t/{a}/data").json()["data"]
+    ed.put(f"/api/t/{a}/data", json={"version": 1, "data": data})
+    st = v.get(f"/api/t/{a}/data/state").json()
+    assert st["version"] == 2 and st["updatedBy"] == "editor"
+    assert clients["badmin"].get(f"/api/t/{a}/data/state").status_code == 404
+    assert clients["anon"].get(f"/api/t/{a}/data/state").status_code == 401
+
+
+def test_build_changes_with_code(env, tmp_path, monkeypatch):
+    main = env[0]
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "a.js").write_text("1")
+    monkeypatch.setattr(main, "WEB_DIR", web)
+    first = main._build_id()
+    (web / "a.js").write_text("2")
+    assert main._build_id() != first
+
+
+def test_backup_before_update_daily_weekly_and_pruning(env):
+    _, _, db = env
+    assert backup.before_start("build1").name.startswith("mythen-vor-update-")
+    assert backup.before_start("build1") is None  # gleicher Code: keine neue Sicherung
+    assert backup.before_start("build2") is not None
+    sunday = dt.datetime(2026, 12, 13, 1, 30, tzinfo=dt.timezone.utc)
+    names = [p.name for p in backup.daily(sunday)]
+    assert names == ["mythen-taeglich-2026-12-13.db", "mythen-woechentlich-2026-W50.db"]
+    assert backup.daily(sunday) == []  # schon gemacht
+    assert backup.daily(dt.datetime(2026, 12, 14, 0, 30, tzinfo=dt.timezone.utc)) == []  # vor 01:00 UTC
+    for day in range(1, 20):
+        backup.daily(dt.datetime(2027, 1, day, 2, tzinfo=dt.timezone.utc))
+    kinds = [b["kind"] for b in backup.list_backups()]
+    assert kinds.count("taeglich") == backup.KEEP["taeglich"] and kinds.count("vor-update") == 2
+    # die Sicherung ist eine vollständige, lesbare Datenbank
+    newest = backup.backup_dir() / backup.list_backups()[0]["name"]
+    conn = sqlite3.connect(newest)
+    assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    assert conn.execute("SELECT COUNT(*) FROM tenants").fetchone()[0] >= 1
+    conn.close()
+
+
+def test_restore_brings_back_old_state_and_saves_current(clients, capsys):
+    a, ed = clients["A"], clients["editor"]
+    assert cli.main(["backup"]) == 0
+    name = backup.list_backups()[0]["name"]
+    data = ed.get(f"/api/t/{a}/data").json()["data"]
+    data["domains"] = [{"id": "d1", "name": "Nach der Sicherung"}]
+    ed.put(f"/api/t/{a}/data", json={"version": 1, "data": data})
+    assert cli.main(["restore", "../mythen.db"]) == 1
+    assert cli.main(["restore", "mythen-manuell-gibts-nicht.db"]) == 1
+    assert cli.main(["restore", name]) == 0
+    # läuft weiter ohne Neustart: alter Stand ist zurück, Anmeldungen bleiben
+    got = ed.get(f"/api/t/{a}/data").json()
+    assert got["version"] == 1 and all(d["name"] != "Nach der Sicherung" for d in got["data"]["domains"])
+    assert any(b["kind"] == "vor-wiederherstellung" for b in backup.list_backups())
+    assert cli.main(["list-backups"]) == 0
+    assert name in capsys.readouterr().out
+
+
+def test_backup_endpoints_only_for_system_admins(clients):
+    for who in ("admin", "editor", "viewer", "anon"):
+        assert clients[who].get("/api/admin/backups").status_code in (401, 403)
+        assert clients[who].post("/api/admin/backups").status_code in (401, 403)
+    root = clients["root"]
+    name = root.post("/api/admin/backups").json()["name"]
+    listing = root.get("/api/admin/backups").json()
+    assert listing["backups"][0]["name"] == name and listing["backups"][0]["kind"] == "manuell"
+    assert set(listing["backups"][0]) == {"name", "kind", "size", "createdAt"}
+    assert any(e["action"] == "backup_created" for e in root.get("/api/admin/audit").json())

@@ -5,6 +5,8 @@ mounted at /mythen with the prefix stripped (handle_path); MYTHEN_BASE_PATH=/myt
 """
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import os
 import time
@@ -17,21 +19,38 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import archimate, auth, db, excel, model, reference, scenarios
+from . import archimate, auth, backup, db, excel, model, reference, scenarios
 
 WEB_DIR = Path(os.environ.get("MYTHEN_WEB_DIR", Path(__file__).resolve().parent.parent / "web"))
 BASE_PATH = os.environ.get("MYTHEN_BASE_PATH", "").rstrip("/")
 COOKIE_SECURE = os.environ.get("MYTHEN_COOKIE_SECURE", "true").lower() != "false"
 MAX_UPLOAD_BYTES = int(os.environ.get("MYTHEN_MAX_UPLOAD_MB", "10")) * 1024 * 1024
 HISTORY_KEEP = 50
+BACKUP_CHECK_SECONDS = 600
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 
 @asynccontextmanager
 async def lifespan(_app):
+    try:
+        backup.before_start(BUILD)  # neuer Code? zuerst sichern, dann erst die Datenbank anpassen
+    except Exception as exc:  # eine fehlgeschlagene Sicherung darf den Start nicht verhindern, aber ins Log
+        print(f"Sicherung vor dem Start fehlgeschlagen: {exc}", flush=True)
     db.init()
+    task = asyncio.create_task(_backup_loop())
     yield
+    task.cancel()
+
+
+async def _backup_loop():
+    """Tagessicherung: alle 10 Minuten prüfen, ob die heutige schon gemacht ist."""
+    while True:
+        try:
+            await asyncio.to_thread(backup.daily)
+        except Exception as exc:
+            print(f"Tagessicherung fehlgeschlagen: {exc}", flush=True)
+        await asyncio.sleep(BACKUP_CHECK_SECONDS)
 
 
 app = FastAPI(title="MythenApp", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -73,11 +92,26 @@ async def security(request: Request, call_next):
 
 # ---------------------------------------------------------------- health + session
 
+def _build_id() -> str:
+    """Kennung der laufenden Version (Prüfsumme über Server- und Browser-Code). Ändert sie sich, bietet die
+    Browser-App «Neue Version – bitte neu laden» an."""
+    h = hashlib.sha256()
+    for folder in (Path(__file__).resolve().parent, WEB_DIR):
+        for f in sorted(folder.rglob("*")):
+            if f.is_file() and f.suffix in (".py", ".js", ".html", ".css"):
+                h.update(f.name.encode())
+                h.update(f.read_bytes())
+    return h.hexdigest()[:12]
+
+
+BUILD = _build_id()
+
+
 @app.get("/healthz")
 def healthz():
     with db.tx() as conn:
         conn.execute("SELECT 1").fetchone()
-    return {"status": "ok"}
+    return {"status": "ok", "build": BUILD}
 
 
 class LoginIn(BaseModel):
@@ -273,6 +307,15 @@ def get_data(access=Depends(auth.require("viewer"))):
             "role": access.role, "data": model.normalize(json.loads(row["data"]))}
 
 
+@app.get("/api/t/{tenant_id}/data/state")
+def data_state(access=Depends(auth.require("viewer"))):
+    """Kleine Abfrage für offene Browser (alle 30 s): Hat jemand gespeichert? Gibt es eine neue App-Version?"""
+    with db.tx() as conn:
+        row = conn.execute("SELECT version, updated_at, updated_by FROM datasets WHERE tenant_id = ?",
+                           (access.tenant_id,)).fetchone()
+    return {"version": row["version"], "updatedAt": row["updated_at"], "updatedBy": row["updated_by"], "build": BUILD}
+
+
 class DataIn(BaseModel):
     version: int
     data: dict
@@ -292,14 +335,27 @@ async def put_data(request: Request, access=Depends(auth.require("editor"))):
         raise HTTPException(status_code=422, detail="; ".join(errors[:5]))
     with db.tx() as conn:
         row = _read_dataset(conn, access.tenant_id)
-        if row["version"] != body.version:
+        if row["version"] == body.version:
+            return {"version": _store_dataset(conn, access, body.data, "data_saved")}
+        # Gleichzeitiges Arbeiten (Betrieb, 11.12.2026): jemand hat inzwischen gespeichert. Die Änderungen dieses
+        # Browsers (Stand body.version -> body.data) werden Feld für Feld auf den aktuellen Stand übertragen.
+        base = None
+        if body.version < row["version"]:
+            base = conn.execute("SELECT data FROM dataset_history WHERE tenant_id = ? AND version = ? "
+                                "ORDER BY id DESC LIMIT 1", (access.tenant_id, body.version)).fetchone()
+        if base is None:
             raise HTTPException(
                 status_code=409,
                 detail=f"Die Daten wurden inzwischen von {row['updated_by'] or 'jemand anderem'} geändert. "
                        "Bitte Seite neu laden.",
             )
-        version = _store_dataset(conn, access, body.data, "data_saved")
-    return {"version": version}
+        merged, conflicts = scenarios.merge(model.normalize(json.loads(base["data"])), model.normalize(body.data),
+                                            model.normalize(json.loads(row["data"])))
+        other = row["updated_by"] or "jemand anderem"
+        version = _store_dataset(conn, access, merged, "data_merged",
+                                 f"zusammengeführt mit Änderungen von {other}"
+                                 + (f", {len(conflicts)} Konflikt(e)" if conflicts else ""))
+    return {"version": version, "merged": True, "mergedWith": other, "data": merged, "conflicts": conflicts}
 
 
 @app.post("/api/t/{tenant_id}/sample")
@@ -888,6 +944,21 @@ def update_account(user_id: int, body: AccountPatch, user=Depends(auth.require_s
                  f"{target['username']}: " + json.dumps(body.model_dump(exclude_none=True)))
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     return {**auth.public_user(row), **out}
+
+
+@app.get("/api/admin/backups")
+def list_backups(user=Depends(auth.require_superadmin)):
+    """Nur die Liste (Name, Art, Grösse, Zeit). Herunterladen und Zurückholen bewusst nicht über das Web,
+    weil eine Sicherung alle Konten enthält: Zurückholen über `python -m app.cli restore` auf dem Server."""
+    return {"dir": str(backup.backup_dir()), "backups": backup.list_backups()}
+
+
+@app.post("/api/admin/backups", status_code=201)
+def create_backup(user=Depends(auth.require_superadmin)):
+    path = backup.create("manuell", time.strftime("%Y-%m-%d-%H%M%S"))
+    with db.tx() as conn:
+        db.audit(conn, user["username"], "backup_created", path.name if path else "")
+    return {"name": path.name if path else None}
 
 
 @app.get("/api/admin/audit")

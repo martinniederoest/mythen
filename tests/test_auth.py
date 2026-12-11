@@ -4,7 +4,8 @@ from .conftest import client_for, make_user
 
 
 def test_healthz(clients):
-    assert clients["anon"].get("/healthz").json() == {"status": "ok"}
+    body = clients["anon"].get("/healthz").json()
+    assert body["status"] == "ok" and len(body["build"]) == 12
 
 
 def test_index_served(clients):
