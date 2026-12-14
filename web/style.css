@@ -931,3 +931,27 @@ td.small { font-size: 0.75rem; color: var(--muted); }
 .env-banner .release-note { font-weight: 400; }
 .env-banner a { color: #fff; text-decoration: underline; }
 .env-banner { position: sticky; top: 0; z-index: 50; background: #dc2626; color: #fff; text-align: center; font-weight: 600; padding: 0.35rem 1rem; letter-spacing: 0.02em; }
+
+/* Verträge & Lifecycle (Zeitachse je Applikation) und Projektphasen */
+.ct-contract { background: #0ea5e9; }
+.ct-procurement { background: #7c3aed; }
+.ct-contract-row .roadmap-track { min-height: 2.6rem; }
+.ct-contract-row .roadmap-bar.ct-contract { align-self: start; height: 1.05rem; padding: 0 0.4rem; line-height: 1.05rem; margin: 0.2rem 0 0; }
+.ct-contract-row .roadmap-bar.ct-procurement { align-self: end; height: 1.05rem; padding: 0 0.4rem; line-height: 1.05rem; margin: 0 0 0.2rem; }
+.ct-contract-row .roadmap-label-main { font-weight: 400; font-size: 0.8rem; color: var(--muted); }
+.roadmap-bar.ct-mark { min-width: 0; width: 1.7rem; justify-self: center; padding: 0; text-align: center; border-radius: 50%; height: 1.7rem; line-height: 1.7rem; align-self: center; margin: 0; font-weight: 700; font-size: 0.62rem; z-index: 1; box-shadow: 0 0 0 2px #fff; }
+.ct-notice { background: #f59e0b; color: #111827; }
+.ct-end { background: #dc2626; color: #fff; }
+.ct-tech { background: #111827; color: #fff; }
+.ct-key { display: inline-block; width: 1.3rem; height: 1.3rem; line-height: 1.3rem; border-radius: 50%; text-align: center; font-size: 0.6rem; font-weight: 700; }
+.ct-app .roadmap-label-main { font-weight: 600; }
+.ct-notes .badge { margin: 0.1rem 0.2rem 0.1rem 0; display: inline-block; }
+.contract-timeline-table td { white-space: nowrap; }
+.contract-timeline-table td.ct-notes { white-space: normal; min-width: 14rem; }
+.phase-concept { background: #0891b2; }
+.phase-procurement { background: #7c3aed; }
+.phase-realization { background: #16a34a; }
+.phase-chip { display: inline-block; color: #fff; border-radius: 10px; padding: 0 0.45rem; font-size: 0.7rem; margin: 0.1rem 0.2rem 0.1rem 0; white-space: nowrap; }
+.phase-cell { min-width: 12rem; }
+.phase-range { display: flex; align-items: center; gap: 0.4rem; }
+.phase-range span { color: var(--muted); font-size: 0.85rem; }

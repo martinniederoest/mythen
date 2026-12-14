@@ -78,7 +78,7 @@ def test_roundtrip_keeps_everything():
     assert result.errors == []
     assert_contains(result.data, demo_dataset())
     assert strip_zielbild_ids(result.data)["zielbilder"] == strip_zielbild_ids(demo_dataset())["zielbilder"]
-    assert result.data["version"] == model.DATA_VERSION == 4
+    assert result.data["version"] == model.DATA_VERSION == 5
     for key in ("domains", "objectives", "processes", "organizations", "platforms", "interfaces", "dataObjects", "techCategories"):
         assert result.data[key] == []
 
@@ -422,3 +422,26 @@ def test_capability_roadmap_columns():
     wb.save(buf)
     errors = " ".join(excel.parse_workbook(buf.getvalue()).errors)
     assert "Roadmap-Status" in errors and "Zielreifegrad" in errors and "Ausbau ab" in errors
+
+
+def test_project_phases_and_procurement_start():
+    """Datenversion 5: Projektphasen je Von/Bis und Start Beschaffung Nachfolgelösung kommen aus dem Excel."""
+    content = _sheet_with({
+        "Applikationen": [{"Name": "App X", "Start Beschaffung Nachfolgelösung": "2027-02-01"}],
+        "Projekte": [{"Name": "P1", "Konzeptphase von": "2027-01-01", "Konzeptphase bis": "2027-03-31",
+                      "Beschaffungsphase von": "2027-04-01", "Beschaffungsphase bis": "2027-09-30",
+                      "Realisierungsphase von": "2027-10-01", "Realisierungsphase bis": "2028-12-31"}],
+    })
+    result = excel.parse_workbook(content)
+    assert result.errors == []
+    assert result.data["applications"][0]["procurementStart"] == "2027-02-01"
+    assert result.data["projects"][0]["phaseDates"] == {
+        "conceptFrom": "2027-01-01", "conceptTo": "2027-03-31", "procurementFrom": "2027-04-01",
+        "procurementTo": "2027-09-30", "realizationFrom": "2027-10-01", "realizationTo": "2028-12-31"}
+
+
+def test_project_phase_end_before_start_is_rejected():
+    content = _sheet_with({"Projekte": [{"Name": "P1", "Beschaffungsphase von": "2027-04-01",
+                                         "Beschaffungsphase bis": "2027-01-31"}]})
+    result = excel.parse_workbook(content)
+    assert any("Beschaffungsphase endet vor ihrem Beginn" in e for e in result.errors)

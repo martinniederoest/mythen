@@ -1,8 +1,8 @@
 import { api, ApiError } from './api.js';
 import { mergeLocal } from './merge.js';
-import { FACT_SHEETS, getValue, setValue, DEFAULT_DOMAINS, SEGMENT_DOMAIN, setRequiredFields } from './schema.js';
+import { FACT_SHEETS, getValue, setValue, DEFAULT_DOMAINS, SEGMENT_DOMAIN, setRequiredFields, PHASE_KEYS } from './schema.js';
 
-const DATA_VERSION = 4;
+const DATA_VERSION = 5;
 
 const LIFECYCLE_STATUSES = ['Plan', 'Active', 'PhaseOut', 'Retired'];
 const PROJECT_STATUSES = ['Planned', 'Active', 'Done'];
@@ -51,10 +51,15 @@ function migrate(parsed) {
     if (!Array.isArray(a.vendorIds)) a.vendorIds = [];
     if (!Array.isArray(a.componentIds)) a.componentIds = [];
     if (a.segmentId === undefined) a.segmentId = null;
+    // Datenversion 5: Start Beschaffung Nachfolgelösung (bestehende Werte bleiben)
+    if (a.procurementStart === undefined) a.procurementStart = '';
   });
   (parsed.projects || []).forEach((p) => {
     if (!p.strategicValue) p.strategicValue = 'Medium';
     if (!p.riskLevel) p.riskLevel = 'Medium';
+    // Datenversion 5: Konzept-, Beschaffungs- und Realisierungsphase je mit Von/Bis
+    const ph = p.phaseDates && typeof p.phaseDates === 'object' ? p.phaseDates : {};
+    p.phaseDates = Object.fromEntries(PHASE_KEYS.map((k) => [k, ph[k] || '']));
   });
   parsed.version = DATA_VERSION;
   return parsed;

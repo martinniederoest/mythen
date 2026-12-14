@@ -157,3 +157,5 @@ wenn beide Teile grün sind.
 | E2E-32 | Hinweis auf neue App-Version; Sicherung von Hand, Liste der Sicherungen |
 | E2E-33 | Roter Balken «TESTUMGEBUNG» nur, wenn `/healthz` eine Umgebung meldet |
 | E2E-34 | Freigabe-Knopf im Balken: Rückfrage, Freigabe gestartet mit Link; ohne Token Hinweis statt Knopf |
+| E2E-35 | Verträge & Lifecycle (Kern): Zeitachse je Applikation mit Lifecycle, Vertrag, Kündigungstermin, Vertragsende, Start Beschaffung; Hinweise; Start Beschaffung im Steckbrief erfassen |
+| E2E-36 | Projekte: Konzept-, Beschaffungs- und Realisierungsphase je Von/Bis erfassen («bis» vor «von» wird abgelehnt), Phasen in Tabelle, Phasen-Zeitachse und Roadmap |

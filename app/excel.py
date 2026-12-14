@@ -118,6 +118,7 @@ SHEETS: list[Sheet] = [
         Col("Vertragsende", "contractEnd", "date"),
         Col("Kündigungsfrist (Monate)", "noticeMonths", "int", default=None, min=0, max=120),
         Col("Lizenzkosten pro Jahr", "licenseCost", "number", default=None, min=0),
+        Col("Start Beschaffung Nachfolgelösung", "procurementStart", "date"),
         Col("IT/OT", "systemType", "enum", options=model.SYSTEM_TYPES, default=""),
         Col("Schutzbedarf", "protectionNeed", "enum", options=model.PROTECTION_NEEDS, default=""),
         Col("Schutzniveau IKT-Minimalstandard", "ictLevel", "enum", options=model.ICT_LEVELS, default=""),
@@ -139,7 +140,9 @@ SHEETS: list[Sheet] = [
         Col("Applikationen", "applicationIds", "refs", target="applications", default=[]),
         Col("Strategischer Wert", "strategicValue", "enum", options=model.STRATEGIC_VALUES, default="Medium"),
         Col("Risiko", "riskLevel", "enum", options=model.STRATEGIC_VALUES, default="Medium"),
-    ]),
+        *[Col(f"{label} {part}", f"phaseDates.{key}{suffix}", "date")
+          for key, label in model.PROJECT_PHASES for part, suffix in (("von", "From"), ("bis", "To"))],
+    ], hint="Konzept-, Beschaffungs- und Realisierungsphase je mit Von/Bis (Datum)."),
     Sheet("Epics", "epics", [
         Col("Name", "name", required=True),
         Col("Beschreibung", "description"),
@@ -694,6 +697,12 @@ def parse_workbook(content: bytes, only: list[str] | None = None, base: dict | N
     for app in data.get("applications", []):
         if app.get("successorApplicationId") == app["id"]:
             result.error(f"Applikationen: '{app['name']}' kann nicht ihr eigener Nachfolger sein.")
+    for proj in data.get("projects", []):
+        ph = proj.get("phaseDates") or {}
+        for key, label in model.PROJECT_PHASES:
+            start, end = ph.get(f"{key}From") or "", ph.get(f"{key}To") or ""
+            if start and end and end < start:
+                result.error(f"Projekte: '{proj.get('name', '')}' – {label} endet vor ihrem Beginn.")
     for iface in data.get("interfaces", []):
         if iface.get("providerApplicationId") and iface.get("providerApplicationId") == iface.get("consumerApplicationId"):
             result.error(f"Schnittstellen: '{iface['name']}' verbindet eine Applikation mit sich selbst.")
