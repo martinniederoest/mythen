@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import uuid
 
-DATA_VERSION = 4
+DATA_VERSION = 5
 
 V1_COLLECTIONS = [
     "capabilities", "applications", "projects", "zielbilder", "components",
@@ -57,6 +57,11 @@ SEGMENT_DOMAIN = {
     "System Operations": "Grid", "Operational Planning & Optimization": "Grid", "Market Operations": "Market",
     "Data & Development": "IT", "Corporate Services": "Corporate",
 }
+
+# seit Datenversion 5: Projektphasen je mit Von/Bis (phaseDates.<phase>From/To) und bei Applikationen
+# «Start Beschaffung Nachfolgelösung» (procurementStart)
+PROJECT_PHASES = [("concept", "Konzeptphase"), ("procurement", "Beschaffungsphase"), ("realization", "Realisierungsphase")]
+PHASE_KEYS = [f"{k}{s}" for k, _ in PROJECT_PHASES for s in ("From", "To")]
 
 CAPABILITY_ROADMAP_STATUSES = ["Geplant", "In Umsetzung", "Umgesetzt", "Zurückgestellt"]
 MAX_PROCESS_LEVELS = 3  # Geschäftsprozesse: Ebene 1 bis 3

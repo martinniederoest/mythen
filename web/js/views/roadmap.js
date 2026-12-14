@@ -1,5 +1,6 @@
 import { store } from '../store.js';
 import { el, sortedCapabilities, capabilityLabel, buildTimelineChart, scrollTimelineToday } from '../helpers.js';
+import { projectPhaseSegments } from './projects.js';
 
 function successorLabel(app) {
   if (!app.successorApplicationId) return null;
@@ -64,6 +65,12 @@ function buildChart() {
   });
 
   projects.forEach((p) => {
+    // mit erfassten Phasen: Konzept, Beschaffung, Realisierung als Abschnitte
+    const phases = projectPhaseSegments(p);
+    if (phases.length) {
+      items.push({ kind: 'bar', label: p.name, segments: phases, start: phases[0].start, end: phases[phases.length - 1].end });
+      return;
+    }
     if (!p.startDate || !p.endDate) return;
     const start = new Date(p.startDate);
     const end = new Date(p.endDate);

@@ -31,6 +31,7 @@ import { createFactSheetView, renderInventory, renderItem } from './views/factsh
 import {
   renderDashboard, renderInterfaceMap, renderPortfolio, renderUsageMatrix, renderStrategy
 } from './views/reports.js';
+import { renderContractTimeline } from './views/contractTimeline.js';
 import { renderImpact, renderDataQuality, renderContracts, renderRegulatory } from './views/insights.js';
 import { createScenariosView, scenarioBanner } from './views/scenarios.js';
 
@@ -53,6 +54,7 @@ function registerRoutes(user, tenant) {
   router.register('/epics', renderEpics, 'Epics', 'Kern');
   router.register('/roadmap', renderRoadmap, 'Roadmap', 'Kern');
   router.register('/capability-roadmap', renderCapabilityRoadmap, 'Capability-Roadmap', 'Kern');
+  router.register('/contract-timeline', renderContractTimeline, 'Verträge & Lifecycle', 'Kern');
   router.register('/zielbild', renderZielbild, 'Zielbild', 'Kern');
   router.register('/decisions', sheetView('decisions'), 'Architekturentscheide (ADR)', 'Kern');
   router.register('/scenarios', createScenariosView(tenant), 'Szenarien', 'Kern');

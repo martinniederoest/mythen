@@ -43,7 +43,7 @@ const PAGES = ['/', 'dashboard', 'management-roadmap', 'inventory', 'application
   'projects', 'epics', 'roadmap', 'capability-roadmap', 'zielbild', 'objectives', 'strategy', 'processes', 'organizations', 'usage-matrix',
   'process-map', 'process-matrix', 'time-matrix', 'criticality', 'redundancy', 'portfolio', 'platforms', 'interfaces', 'interface-map', 'data-objects',
   'obsolescence', 'risks', 'dependencies', 'tech-categories', 'alignment', 'costs', 'vendors', 'excel', 'data-quality',
-  'decisions', 'scenarios', 'impact', 'regulatory', 'ai-systems', 'contracts',
+  'decisions', 'scenarios', 'impact', 'regulatory', 'ai-systems', 'contracts', 'contract-timeline',
   'password', 'users', 'history', 'tenants', 'accounts', 'system-audit', 'backups'];
 
 let browser;
@@ -390,6 +390,43 @@ try {
     await go('regulatory');
     await page.waitForSelector('#app table.critical-systems td:has-text("GridControl SCADA")');
     await page.waitForSelector('#app table.reg-gaps tr:has-text("GridControl NextGen") td:has-text("Notfall-Kontakt")');
+  });
+
+  await step('E2E-35 Verträge & Lifecycle: Zeitachse mit Vertragsende, End of Life und Start Beschaffung', async () => {
+    await go('contract-timeline');
+    await page.waitForSelector('#contractTimeline .ct-app');
+    expect(await page.locator('#contractTimeline .ct-mark.ct-end').count() > 3, 'keine Vertragsende-Marken');
+    expect(await page.locator('#contractTimeline .ct-procurement').count() >= 3, 'keine Beschaffungs-Balken');
+    await page.waitForSelector('#app table.contract-timeline-table tr:has-text("FinanceSuite") .badge:has-text("nach dem Kündigungstermin")');
+    // Start Beschaffung im Steckbrief erfassen
+    await page.click('#app table.contract-timeline-table a:text-is("MaintainIt")');
+    await page.click('#app button:has-text("Zusatzangaben bearbeiten")');
+    await page.fill('#f-procurementStart', '2026-12-01');
+    await page.click('#app form button[type=submit]');
+    await saved();
+    await go('contract-timeline');
+    await page.waitForSelector('#app table.contract-timeline-table tr:has-text("MaintainIt") td:has-text("01.12.2026")');
+    await page.selectOption('#app select[aria-label="Sortierung"]', 'name');
+    expect(!jsErrors.length, 'JS-Fehler: ' + jsErrors.join(' | '));
+  });
+
+  await step('E2E-36 Projekte: Konzept-, Beschaffungs- und Realisierungsphase erfassen und darstellen', async () => {
+    await go('projects');
+    await page.waitForSelector('#projectPhases .phase-realization');
+    await page.click('#app tr:has-text("Prognose 2.0") button:has-text("Edit")');
+    await page.fill('[data-phase="procurementFrom"]', '2027-03-01');
+    await page.fill('[data-phase="procurementTo"]', '2027-01-31');
+    await page.click('#app form button[type=submit]');
+    await page.waitForSelector('#app .form-error:has-text("Beschaffungsphase")');
+    await page.fill('[data-phase="procurementTo"]', '2027-06-30');
+    await page.fill('[data-phase="realizationFrom"]', '2027-07-01');
+    await page.fill('[data-phase="realizationTo"]', '2027-12-31');
+    await page.click('#app form button[type=submit]');
+    await saved();
+    await page.waitForSelector('#app tr:has-text("Prognose 2.0") .phase-chip.phase-procurement');
+    expect(await page.locator('#projectPhases .roadmap-row:has-text("Prognose 2.0") .roadmap-seg').count() === 3, 'Prognose 2.0 hat nicht 3 Phasen');
+    await go('roadmap');
+    await page.waitForSelector('#app .roadmap .phase-concept');
   });
 
   await step('E2E-28 Szenario anlegen, bearbeiten, vergleichen, übernehmen', async () => {

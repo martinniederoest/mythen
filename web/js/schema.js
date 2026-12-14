@@ -25,6 +25,13 @@ export const AI_ACT_CLASSES = ['Unzulässig', 'Hochrisiko', 'Begrenztes Risiko',
 export const PROTECTION_NEEDS = ['Normal', 'Hoch', 'Sehr hoch'];
 export const ICT_LEVELS = ['A', 'B', 'C'];
 export const SYSTEM_TYPES = ['IT', 'OT'];
+// Projektphasen mit Von/Bis (Datenversion 5, Wunsch Martin 14.12.2026)
+export const PROJECT_PHASES = [
+  { key: 'concept', label: 'Konzeptphase', short: 'Konzept', cls: 'phase-concept' },
+  { key: 'procurement', label: 'Beschaffungsphase', short: 'Beschaffung', cls: 'phase-procurement' },
+  { key: 'realization', label: 'Realisierungsphase', short: 'Realisierung', cls: 'phase-realization' }
+];
+export const PHASE_KEYS = PROJECT_PHASES.flatMap((p) => [`${p.key}From`, `${p.key}To`]);
 export const CAPABILITY_ROADMAP_STATUSES = ['Geplant', 'In Umsetzung', 'Umgesetzt', 'Zurückgestellt'];
 
 // Felder, die jedes Fact Sheet zusätzlich hat (im Steckbrief bearbeitbar).
@@ -132,6 +139,7 @@ export const FACT_SHEETS = [
       { key: 'contractEnd', label: 'Vertragsende', kind: 'date', extra: true, group: 'Vertrag' },
       { key: 'noticeMonths', label: 'Kündigungsfrist (Monate)', kind: 'int', min: 0, max: 60, extra: true, group: 'Vertrag' },
       { key: 'licenseCost', label: 'Lizenzkosten pro Jahr', kind: 'number', min: 0, extra: true, group: 'Vertrag' },
+      { key: 'procurementStart', label: 'Start Beschaffung Nachfolgelösung', kind: 'date', extra: true, group: 'Vertrag' },
       // Energie-Regulatorik (IKT-Minimalstandard, ISG)
       { key: 'systemType', label: 'IT oder OT', kind: 'select', options: SYSTEM_TYPES, extra: true, group: 'Regulatorik' },
       { key: 'protectionNeed', label: 'Schutzbedarf', kind: 'select', options: PROTECTION_NEEDS, extra: true, group: 'Regulatorik' },
@@ -228,7 +236,12 @@ export const FACT_SHEETS = [
       { key: 'strategicValue', label: 'Strategischer Wert', kind: 'select', options: STRATEGIC_VALUES },
       { key: 'riskLevel', label: 'Risiko', kind: 'select', options: STRATEGIC_VALUES },
       { key: 'capabilityIds', label: 'Capabilities', kind: 'refs', target: 'capabilities' },
-      { key: 'applicationIds', label: 'Applikationen', kind: 'refs', target: 'applications' }
+      { key: 'applicationIds', label: 'Applikationen', kind: 'refs', target: 'applications' },
+      // Projektphasen (Datenversion 5)
+      ...PROJECT_PHASES.flatMap((p) => [
+        { key: `phaseDates.${p.key}From`, label: `${p.label} von`, kind: 'date', extra: true, group: 'Phasen' },
+        { key: `phaseDates.${p.key}To`, label: `${p.label} bis`, kind: 'date', extra: true, group: 'Phasen' }
+      ])
     ]
   },
   {
@@ -384,7 +397,8 @@ const OPTIONAL_KEYS = new Set(['parentId', 'lifecycleDates.phaseOutFrom', 'lifec
   'successorApplicationId', 'eosDate', 'riskNotes', 'platformId', 'componentIds', 'url', 'website', 'dueDate',
   // Verträge und Regulatorik haben eigene Prüflisten (Verträge & Fristen, Regulatorik)
   'contractEnd', 'noticeMonths', 'licenseCost', 'systemType', 'protectionNeed', 'ictLevel', 'criticalInfrastructure',
-  'rtoHours', 'rpoHours', 'emergencyContact', 'supersededById', 'decisionDate', 'code', 'applicationId']);
+  'rtoHours', 'rpoHours', 'emergencyContact', 'supersededById', 'decisionDate', 'code', 'applicationId', 'procurementStart',
+  ...PHASE_KEYS.map((k) => `phaseDates.${k}`)]);
 
 // Aktualität: ein Objekt gilt als veraltet, wenn es länger als CONFIRM_MONTHS nicht bestätigt wurde.
 export const CONFIRM_MONTHS = 12;

@@ -231,6 +231,7 @@ def sample_dataset() -> dict:
 
     _add_leanix_extensions(data, caps, apps, comps, vend, projs)
     _add_market_analysis(data, caps, apps, vend, projs)
+    _add_phases_and_procurement(apps, projs)
     _add_more_attributes(data, caps, apps, comps, vend, projs)
     return data
 
@@ -649,3 +650,25 @@ def _add_market_analysis(data, caps, apps, vend, projs) -> None:
         "applicationId": apps[app]["id"] if app else None, "capabilityIds": [caps[c]["id"] for c in cap_names],
         "responsible": people[i % 3],
     } for i, (n, d, p, m, au, dc, r, cls, lc, cost, app, cap_names) in enumerate(ai)]
+
+
+def _add_phases_and_procurement(apps, projs) -> None:
+    """Datenversion 5 (14.12.2026): Start Beschaffung Nachfolgelösung je Applikation und Projektphasen (Konzept,
+    Beschaffung, Realisierung) je mit Von/Bis. Enthält bewusst Fälle für die Hinweise der Zeitachse."""
+    procurement = {
+        "GridControl SCADA": "2024-01-15",  # Nachfolger GridControl NextGen
+        "HR Portal": "2025-06-01",  # Nachfolger Workforce Cloud
+        "ForecastPro": "2026-10-01",
+        "FinanceSuite": "2027-03-01",  # startet nach dem Kündigungstermin (Hinweis)
+    }
+    for a in apps.values():
+        a["procurementStart"] = procurement.get(a["name"], "")
+    phases = {
+        "Leitsystem-Erneuerung": ("2025-09-01", "2026-02-28", "2026-03-01", "2026-12-31", "2027-01-01", "2028-06-30"),
+        "Datenbank-Migration Oracle": ("2026-01-01", "2026-03-31", "", "", "2026-04-01", "2027-03-31"),
+        "HR in die Cloud": ("2026-03-01", "2026-05-31", "2026-06-01", "2026-10-31", "2026-11-01", "2027-06-30"),
+        "Billing-Ablösung": ("2022-01-01", "2022-06-30", "2022-07-01", "2022-12-31", "2023-01-01", "2024-06-30"),
+        "Prognose 2.0": ("2026-09-01", "2026-12-31", "", "", "", ""),
+    }
+    for p in projs.values():
+        p["phaseDates"] = dict(zip(model.PHASE_KEYS, phases.get(p["name"], ("",) * 6)))
