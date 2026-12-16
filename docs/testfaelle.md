@@ -1,10 +1,13 @@
 # Testfälle MythenApp
 
-Stand 11.12.2026. Alle Tests laufen im CI bei jedem Push und Pull Request; das Image für agadi.ch wird nur gebaut,
-wenn beide Teile grün sind.
+Stand 16.12.2026. Alle Tests laufen im CI bei jedem Push und Pull Request; das Image für agadi.ch wird nur gebaut,
+wenn alle Teile grün sind.
 
-- **Server-Tests** (pytest): `python -m pytest -q` – 105 Tests. Die Suite schlägt fehl, wenn ein API-Endpunkt in
+- **Server-Tests** (pytest): `python -m pytest -q` – 121 Tests. Die Suite schlägt fehl, wenn ein API-Endpunkt in
   keinem Test aufgerufen wird (`tests/conftest.py`, Endpunkt-Abdeckung).
+- **Server-Tests gegen Postgres** (Azure Databricks / Lakebase): dieselbe Suite mit
+  `MYTHEN_TEST_PG_DSN="host=localhost user=postgres password=postgres dbname=mythen"`; im CI Job `test-postgres`
+  (Postgres 17, Python 3.11 wie auf Databricks). Nur die zwei Tests der Datei-Sicherungen werden dort übersprungen.
 - **Browser-Tests** (Playwright): `node e2e/run.mjs` – startet einen eigenen Server mit Wegwerf-Datenbank.
   Lokal: `PYTHON=.venv/bin/python node e2e/run.mjs` (Playwright muss installiert sein).
 
@@ -118,6 +121,26 @@ wenn beide Teile grün sind.
 | test_backup_endpoints_only_for_system_admins | Sicherungen ansehen und auslösen nur als Systemadmin, im Protokoll |
 | test_release_from_test_system | Freigabe-Knopf: nur Systemadmin, nur Testumgebung mit Commit und Token, startet freigabe.yml für genau diesen Commit, Token nie in Antworten, Drosselung, Protokoll |
 | test_environment_label_for_test_system | Testumgebung meldet ihren Namen in `/healthz` (roter Balken), das echte System nicht |
+
+## Azure Databricks (`tests/test_databricks.py`, 16.12.2026)
+
+| Test | Prüft |
+|---|---|
+| test_sso_requires_proxy_identity | Ohne Databricks-Anmeldung (Header) 401; ungültige Namen abgelehnt |
+| test_sso_creates_account_on_first_visit | Konto beim ersten Besuch, E-Mail klein geschrieben, ohne Mandant, nur einmal |
+| test_sso_system_admins_from_configuration | MYTHEN_SYSTEM_ADMINS werden Systemadmins; Preferred-Username als Ersatz |
+| test_sso_roles_still_come_from_mythen | Rollen je Mandant gelten weiter, fremde Mandanten 404 |
+| test_sso_switches_off_passwords | Kein Passwort-Login, -Wechsel, -Zurücksetzen, keine Einmalpasswörter; gesperrt bleibt gesperrt |
+| test_sso_keeps_csrf_protection | Änderungen weiterhin nur mit Header X-Mythen |
+| test_sso_only_inside_databricks | SSO-Modus startet nur in einer Databricks App |
+| test_local_mode_ignores_proxy_headers | Auf agadi.ch nützen gefälschte Databricks-Header nichts |
+| test_import_sqlite_into_fresh_installation | Umzug: SQLite-Sicherung hochladen, Konten auf E-Mail umbenennen, alles da, neue IDs frei, zweites Mal 409 |
+| test_import_sqlite_rejects_bad_input | Unbekannte/doppelte Zuordnung, keine SQLite-Datei, fremde Datei, nur Systemadmins |
+| test_import_sqlite_cli_with_force | Kommandozeile `import-sqlite`, ohne `--force` nur in unberührte Installation |
+| test_pg_translate_and_row, test_pg_schema_name_is_checked, test_pg_password_sources | Postgres-Hülle: Platzhalter, Zeilen, Schemaname, Lakebase-Token |
+
+Ausserdem neu dokumentiert: test_project_phases_and_procurement_start, test_project_phase_end_before_start_is_rejected
+(Projektphasen, 14.12.), test_oversized_login_fields_rejected, test_sample_roundtrips_through_excel.
 
 ## Browser (`e2e/run.mjs`)
 

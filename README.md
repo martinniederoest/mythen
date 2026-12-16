@@ -79,6 +79,7 @@ localStorage). Neu:
 |---|---|---|
 | agadi.ch | https://agadi.ch/mythen | Container `mythen` im Agadi-Server, siehe [docs/betrieb.md](docs/betrieb.md) |
 | Mac mini | http://localhost:8642 | `docker compose up -d` oder `./scripts/start-local.sh` |
+| Azure Databricks | Databricks App `mythen` / `mythen-test` | Lakebase Postgres, Anmeldung über Entra-SSO, siehe [docs/databricks.md](docs/databricks.md) |
 
 ## Lokal starten
 

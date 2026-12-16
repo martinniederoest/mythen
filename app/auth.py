@@ -148,7 +148,72 @@ def user_for_token(token: str | None):
         ).fetchone()
 
 
+# ---------------------------------------------------------------- Anmeldung über Azure Databricks (Entra-SSO)
+# Mit MYTHEN_AUTH=databricks meldet der Databricks-Apps-Proxy die Person an (Entra ID, MFA nach Firmenregeln) und
+# schickt ihre E-Mail im Header X-Forwarded-Email. Mythen legt das Konto beim ersten Besuch ohne Mandant an; Rollen je
+# Mandant vergeben Admins wie gewohnt. MYTHEN_SYSTEM_ADMINS (E-Mails, durch Komma getrennt) werden Systemadmins.
+# Eigene Passwörter, Sitzungen und Drosselung sind in diesem Modus aus.
+SSO_PASSWORD_HASH = "!sso"  # kein gültiger Argon2-Hash: Passwort-Anmeldung ist damit unmöglich
+EMAIL_HEADERS = ("x-forwarded-email", "x-forwarded-preferred-username")
+
+
+def mode() -> str:
+    return "databricks" if os.environ.get("MYTHEN_AUTH", "").strip().lower() == "databricks" else "local"
+
+
+def sso() -> bool:
+    return mode() == "databricks"
+
+
+def check_sso_environment() -> None:
+    """Die Header sind nur vertrauenswürdig, wenn die App ausschliesslich hinter dem Databricks-Proxy läuft."""
+    if sso() and not (os.environ.get("DATABRICKS_APP_NAME") or os.environ.get("MYTHEN_TRUST_PROXY_HEADERS") == "1"):
+        raise RuntimeError("MYTHEN_AUTH=databricks nur in einer Databricks App (DATABRICKS_APP_NAME fehlt).")
+
+
+def system_admin_emails() -> set[str]:
+    raw = os.environ.get("MYTHEN_SYSTEM_ADMINS", "")
+    return {e.strip().lower() for e in raw.replace(";", ",").split(",") if e.strip()}
+
+
+def _proxy_identity(request: Request) -> str | None:
+    for header in EMAIL_HEADERS:
+        value = (request.headers.get(header) or "").strip().lower()
+        if value and len(value) <= 200 and all(c.isprintable() and not c.isspace() for c in value):
+            return value
+    return None
+
+
+def sso_user(request: Request):
+    email = _proxy_identity(request)
+    if not email:
+        raise HTTPException(status_code=401, detail="Keine Anmeldung über Databricks erkannt.")
+    admin = email in system_admin_emails()
+    now = time.time()
+    with db.tx() as conn:
+        row = conn.execute("SELECT * FROM users WHERE username = ?", (email,)).fetchone()
+        if row is None:
+            conn.execute(
+                "INSERT INTO users (username, password_hash, is_superadmin, must_change_password, active, created_at, "
+                "last_login) VALUES (?, ?, ?, 0, 1, ?, ?)", (email, SSO_PASSWORD_HASH, int(admin), now, now))
+            db.audit(conn, email, "sso_first_login", "Systemadmin" if admin else "")
+        else:
+            if admin and not row["is_superadmin"]:
+                conn.execute("UPDATE users SET is_superadmin = 1 WHERE id = ?", (row["id"],))
+                db.audit(conn, email, "sso_system_admin", "aus MYTHEN_SYSTEM_ADMINS")
+            if row["must_change_password"]:
+                conn.execute("UPDATE users SET must_change_password = 0 WHERE id = ?", (row["id"],))
+            if not row["last_login"] or now - row["last_login"] > 3600:
+                conn.execute("UPDATE users SET last_login = ? WHERE id = ?", (now, row["id"]))
+        user = conn.execute("SELECT * FROM users WHERE username = ?", (email,)).fetchone()
+    if not user["active"]:
+        raise HTTPException(status_code=403, detail="Dieses Konto ist gesperrt.")
+    return user
+
+
 def current_user(request: Request):
+    if sso():
+        return sso_user(request)
     user = user_for_token(request.cookies.get(COOKIE_NAME))
     if user is None:
         raise HTTPException(status_code=401, detail="Bitte anmelden.")
@@ -220,4 +285,5 @@ def public_user(row) -> dict:
         "active": bool(row["active"]),
         "createdAt": row["created_at"],
         "lastLogin": row["last_login"],
+        "authMode": mode(),
     }

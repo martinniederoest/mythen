@@ -4,3 +4,7 @@ openpyxl==3.1.5
 argon2-cffi==25.1.0
 python-multipart==0.0.34
 defusedxml==0.7.1
+# Betrieb auf Azure Databricks / Lakebase (MYTHEN_DB_BACKEND=postgres); auf agadi.ch ungenutzt
+psycopg[binary]==3.3.10
+psycopg-pool==3.3.4
+databricks-sdk==0.177.0

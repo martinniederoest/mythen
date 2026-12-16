@@ -94,7 +94,7 @@ function registerRoutes(user, tenant) {
 
   if (tenant) router.register('/excel', createExcelView(tenant.role), 'Excel Import/Export', 'Daten');
   router.register('/data-quality', renderDataQuality, 'Datenqualität & Aktualität', 'Daten');
-  router.register('/password', (c) => renderPasswordForm(c, { onDone: () => notify('Passwort geändert.', 'success') }), 'Passwort ändern', 'Konto');
+  if (!api.session.sso) router.register('/password', (c) => renderPasswordForm(c, { onDone: () => notify('Passwort geändert.', 'success') }), 'Passwort ändern', 'Konto');
   if (tenant && tenant.role === 'admin') {
     router.register('/users', createUsersView(user, tenant.name), 'Benutzer', 'Administration');
     router.register('/history', createHistoryView(store), 'Verlauf & Protokoll', 'Administration');
@@ -182,6 +182,7 @@ async function boot() {
   let user;
   try {
     user = await api.get('me');
+    api.session.sso = user.authMode === 'databricks';
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       showAuth((c) => renderLogin(c, () => location.reload()));
@@ -221,7 +222,7 @@ async function boot() {
     router.register('/accounts', createAccountsView(user), 'Alle Konten & Zugriff', 'System');
     router.register('/system-audit', renderSystemAudit, 'Systemprotokoll', 'System');
     router.register('/backups', renderBackups, 'Sicherungen', 'System');
-    router.register('/password', (c) => renderPasswordForm(c, { onDone: () => notify('Passwort geändert.', 'success') }), 'Passwort ändern', 'Konto');
+    if (!api.session.sso) router.register('/password', (c) => renderPasswordForm(c, { onDone: () => notify('Passwort geändert.', 'success') }), 'Passwort ändern', 'Konto');
   }
   router.start(document.getElementById('app'), document.getElementById('nav'));
   if (tenant) store.startPolling();
@@ -245,7 +246,7 @@ function noTenantPage() {
   logout.className = 'btn keep';
   logout.textContent = 'Abmelden';
   logout.addEventListener('click', async () => { await api.post('logout').catch(() => {}); location.reload(); });
-  inner.appendChild(logout);
+  if (!api.session.sso) inner.appendChild(logout);
   box.appendChild(inner);
   return box;
 }
@@ -317,7 +318,8 @@ function setupSidebar(user, tenant) {
     await api.post('logout').catch(() => {});
     location.reload();
   });
-  box.append(name, logout);
+  box.append(name);
+  if (!api.session.sso) box.append(logout);
 
   const status = document.getElementById('saveStatus');
   let errorToast = null;

@@ -89,7 +89,7 @@ export function createUsersView(me, tenantName) {
           el('td', { text: u.active ? (u.mustChangePassword ? 'Einmalpasswort offen' : 'aktiv') : 'gesperrt' }),
           el('td', { text: fmtTs(u.lastLogin) }),
           el('td', {}, [
-            !u.canManageAccount ? el('span', { class: 'hint', text: 'Konto auch in anderen Mandanten' }) : el('button', { class: 'btn small', text: 'Passwort zurücksetzen', onclick: () => {
+            !u.canManageAccount ? el('span', { class: 'hint', text: 'Konto auch in anderen Mandanten' }) : api.session.sso ? null : el('button', { class: 'btn small', text: 'Passwort zurücksetzen', onclick: () => {
               if (confirm(`Neues Einmalpasswort für ${u.username} erzeugen? Bestehende Anmeldungen werden beendet.`)) patch(u, { resetPassword: true });
             } }),
             isMe || !u.canManageAccount ? null : el('button', { class: 'btn small', text: u.active ? 'Sperren' : 'Entsperren', onclick: () => patch(u, { active: !u.active }) }),

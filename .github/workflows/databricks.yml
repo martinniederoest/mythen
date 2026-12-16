@@ -1,0 +1,63 @@
+name: Databricks
+
+# Ausrollen auf Azure Databricks (docs/databricks.md):
+# - nach jedem grünen CI-Lauf auf main automatisch in die Testumgebung (App mythen-test)
+# - in die Produktion nur von Hand: Actions > Databricks > Run workflow > Ziel «prod»
+#   (die GitHub-Umgebung databricks-prod kann zusätzlich eine Freigabe verlangen)
+# Läuft erst, wenn die Variable DATABRICKS_HOST gesetzt ist. Anmeldung bei Databricks per GitHub OIDC,
+# ohne gespeichertes Geheimnis.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Ziel
+        type: choice
+        options: [test, prod]
+        default: test
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: databricks-${{ inputs.target || 'test' }}
+
+jobs:
+  deploy:
+    if: >-
+      vars.DATABRICKS_HOST != '' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    environment: databricks-${{ inputs.target || 'test' }}
+    env:
+      TARGET: ${{ inputs.target || 'test' }}
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_AUTH_TYPE: github-oidc
+      BUNDLE_VAR_system_admins: ${{ vars.MYTHEN_SYSTEM_ADMINS }}
+      BUNDLE_VAR_user_group: ${{ vars.MYTHEN_USER_GROUP }}
+      BUNDLE_VAR_lakebase_project: ${{ vars.LAKEBASE_PROJECT || 'mythen' }}
+      BUNDLE_VAR_lakebase_database: ${{ vars.LAKEBASE_DATABASE }}
+      BUNDLE_VAR_lakebase_endpoint: ${{ vars.LAKEBASE_ENDPOINT || 'primary' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # workflow_run: genau den Commit ausrollen, den CI geprüft hat
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: databricks/setup-cli@f4149eb6f0fc4dea80433c0bbdc4b543dbcb9848  # v1.31.0
+      - name: Bundle prüfen
+        run: databricks bundle validate -t "$TARGET"
+      - name: Ausrollen
+        run: databricks bundle deploy -t "$TARGET"
+      - name: App starten bzw. neu starten
+        run: databricks bundle run mythen -t "$TARGET"
+      - name: Zusammenfassung
+        run: |
+          url=$(databricks bundle summary -t "$TARGET" -o json | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['resources']['apps']['mythen'].get('url',''))" || true)
+          echo "### Mythen ($TARGET) ausgerollt" >> "$GITHUB_STEP_SUMMARY"
+          echo "Commit \`${{ github.event.workflow_run.head_sha || github.sha }}\` ${url:+– $url}" >> "$GITHUB_STEP_SUMMARY"

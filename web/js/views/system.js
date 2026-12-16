@@ -136,7 +136,7 @@ export function createAccountsView(me) {
       try {
         const created = await api.post('admin/users', body);
         nameInput.value = '';
-        showPassword(notice, created.username, created.oneTimePassword);
+        if (created.oneTimePassword) showPassword(notice, created.username, created.oneTimePassword);
         load();
       } catch (err) { notify(err.message, 'error'); }
     });
@@ -208,7 +208,7 @@ export function createAccountsView(me) {
             el('td', { text: fmtTs(u.lastLogin) }),
             el('td', { class: 'actions' }, [
               allTenants(u),
-              el('button', { class: 'btn small', text: 'Passwort zurücksetzen', onclick: () => {
+              api.session.sso ? null : el('button', { class: 'btn small', text: 'Passwort zurücksetzen', onclick: () => {
                 if (confirm(`Neues Einmalpasswort für ${u.username} erzeugen?`)) call(() => api.patch(`admin/users/${u.id}`, { resetPassword: true }).then((r) => ({ ...r, username: u.username })));
               } }),
               isMe ? null : el('button', { class: 'btn small', text: u.active ? 'Sperren' : 'Entsperren', onclick: () => call(() => api.patch(`admin/users/${u.id}`, { active: !u.active })) })
@@ -258,6 +258,12 @@ export function renderBackups(container) {
     let res;
     try { res = await api.get('admin/backups'); } catch (err) { notify(err.message, 'error'); return; }
     host.innerHTML = '';
+    if (res.managed) {
+      btn.hidden = true;
+      host.appendChild(el('p', { class: 'hint', text: `Hier sichert die Datenbank selbst: ${res.managed}. Zurückholen in Databricks unter Lakebase.` }));
+      host.appendChild(importForm());
+      return;
+    }
     host.appendChild(el('p', { class: 'hint', text: `Ordner auf dem Server: ${res.dir}` }));
     host.appendChild(res.backups.length ? el('table', { class: 'data-table backup-list' }, [
       el('thead', {}, [el('tr', {}, ['Sicherung', 'Art', 'Zeit', 'Grösse'].map((h) => el('th', { text: h })))]),
@@ -266,6 +272,31 @@ export function renderBackups(container) {
         el('td', { text: fmtDateTime(b.createdAt) }), el('td', { text: `${Math.max(1, Math.round(b.size / 1024))} KB` })
       ])))
     ]) : el('p', { class: 'hint', text: 'Noch keine Sicherungen.' }));
+  }
+  // Umzug (z. B. agadi.ch -> Azure Databricks): SQLite-Sicherung übernehmen, nur in eine unberührte Installation.
+  function importForm() {
+    const file = el('input', { type: 'file', accept: '.db', id: 'importFile' });
+    const mapping = el('textarea', { rows: '5', id: 'importMapping', placeholder: 'martin=martin@firma.ch\nchristian=christian@firma.ch' });
+    const go = el('button', { class: 'btn primary keep', id: 'importGo', text: 'Sicherung übernehmen' });
+    go.addEventListener('click', async () => {
+      if (!file.files.length) { notify('Bitte eine Sicherung (.db) wählen.', 'error'); return; }
+      if (!confirm('Alle Daten und Konten hier werden durch die Sicherung ersetzt. Weiter?')) return;
+      const form = new FormData();
+      form.append('file', file.files[0]);
+      form.append('mapping', mapping.value);
+      try {
+        const r = await api.uploadForm('admin/import-sqlite', form);
+        notify(`Übernommen: ${r.tenants} Mandanten, ${r.users} Konten, ${r.dataset_history} Verlaufsstände.`, 'success');
+        setTimeout(() => location.reload(), 1500);
+      } catch (err) { notify(err.message, 'error'); }
+    });
+    return el('div', { class: 'entity-form' }, [
+      el('h3', { text: 'Daten aus einer Mythen-Sicherung übernehmen' }),
+      el('p', { class: 'hint', text: 'Für den Umzug: Sicherung (.db) von agadi.ch, PC oder Mac mini hochladen. Ersetzt alles und geht nur, solange hier noch nichts erfasst wurde. Benutzernamen umbenennen, damit sie zur Anmeldung passen: eine Zeile je Konto, «alt=neu».' }),
+      el('div', { class: 'form-row' }, [el('label', { text: 'Sicherung' }), file]),
+      el('div', { class: 'form-row' }, [el('label', { text: 'Benutzernamen umbenennen' }), mapping]),
+      go
+    ]);
   }
   btn.addEventListener('click', async () => {
     try { const r = await api.post('admin/backups'); notify(`Gesichert: ${r.name}`, 'success'); load(); } catch (err) { notify(err.message, 'error'); }
