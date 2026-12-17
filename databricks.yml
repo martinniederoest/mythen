@@ -1,0 +1,89 @@
+# Mythen auf Azure Databricks (Databricks App + Lakebase Postgres), ausgerollt aus GitHub:
+# .github/workflows/databricks.yml ruft `databricks bundle deploy` und `databricks bundle run` auf.
+# Einmalige Einrichtung und Variablen: docs/databricks.md
+bundle:
+  name: mythen
+
+variables:
+  app_name:
+    description: Name der App in Databricks (Kleinbuchstaben, Ziffern, Bindestriche)
+    default: mythen
+  env_label:
+    description: Roter Balken in der App, z. B. TESTUMGEBUNG (leer = Produktion)
+    default: ""
+  system_admins:
+    description: E-Mail-Adressen der Systemadmins, durch Komma getrennt
+  user_group:
+    description: Entra-/Databricks-Gruppe, die die App öffnen darf (Recht CAN_USE)
+  lakebase_project:
+    description: Lakebase-Projekt-ID (Autoscaling), z. B. mythen
+    default: mythen
+  lakebase_branch:
+    description: Lakebase-Branch-ID, z. B. production (Test - eigener Branch, z. B. test)
+    default: production
+  lakebase_database:
+    description: ID der Datenbank im Branch (Lakebase > Branch > Databases), z. B. db-xxxx-yyyyyyyy
+  lakebase_endpoint:
+    description: ID des Lese-Schreib-Endpunkts im Branch, z. B. primary
+    default: primary
+
+sync:
+  exclude:
+    - tests/**
+    - e2e/**
+    - docs/**
+    - data/**
+    - scripts/**
+    - .github/**
+    - Dockerfile
+    - docker-compose.yml
+    - requirements-dev.txt
+
+resources:
+  apps:
+    mythen:
+      name: ${var.app_name}
+      description: "Mythen EA Manager – Enterprise- und Domänen-Architektur"
+      source_code_path: .
+      config:
+        command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "$DATABRICKS_APP_PORT", "--no-server-header"]
+        env:
+          - name: MYTHEN_DB_BACKEND
+            value: postgres
+          - name: MYTHEN_PG_SCHEMA
+            value: mythen
+          - name: MYTHEN_PG_ENDPOINT
+            value: projects/${var.lakebase_project}/branches/${var.lakebase_branch}/endpoints/${var.lakebase_endpoint}
+          - name: MYTHEN_AUTH
+            value: databricks
+          - name: MYTHEN_SYSTEM_ADMINS
+            value: ${var.system_admins}
+          - name: MYTHEN_ENV_LABEL
+            value: ${var.env_label}
+          - name: MYTHEN_COOKIE_SECURE
+            value: "true"
+      resources:
+        - name: postgres
+          description: Mythen-Datenbank (Lakebase)
+          postgres:
+            branch: projects/${var.lakebase_project}/branches/${var.lakebase_branch}
+            database: projects/${var.lakebase_project}/branches/${var.lakebase_branch}/databases/${var.lakebase_database}
+            permission: CAN_CONNECT_AND_CREATE
+      permissions:
+        - level: CAN_USE
+          group_name: ${var.user_group}
+
+targets:
+  # Testumgebung: eigener Lakebase-Branch (z. B. «test», abgezweigt von production = Kopie der echten Daten)
+  test:
+    default: true
+    variables:
+      app_name: mythen-test
+      env_label: TESTUMGEBUNG
+      lakebase_branch: test
+
+  prod:
+    variables:
+      app_name: mythen
+      env_label: ""
+      lakebase_branch: production

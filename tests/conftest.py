@@ -1,5 +1,7 @@
 import importlib
+import os
 import time
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,15 +9,35 @@ from fastapi.testclient import TestClient
 PASSWORD = "geheim-passwort-1"
 
 
+# Mit MYTHEN_TEST_PG_DSN (z. B. "host=localhost user=postgres password=postgres dbname=mythen") laufen alle Tests gegen
+# Postgres statt SQLite – so prüft das CI den Betrieb auf Azure Databricks / Lakebase. Jeder Test bekommt ein eigenes
+# Schema, das danach gelöscht wird.
+PG_DSN = os.environ.get("MYTHEN_TEST_PG_DSN", "")
+ON_POSTGRES = bool(PG_DSN)
+sqlite_only = pytest.mark.skipif(ON_POSTGRES, reason="nur SQLite (Datei-Sicherungen)")
+
+
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("MYTHEN_DB", str(tmp_path / "test.db"))
     monkeypatch.setenv("MYTHEN_COOKIE_SECURE", "false")
+    schema = None
+    if ON_POSTGRES:
+        schema = "t_" + uuid.uuid4().hex[:12]
+        monkeypatch.setenv("MYTHEN_DB_BACKEND", "postgres")
+        monkeypatch.setenv("MYTHEN_PG_DSN", PG_DSN)
+        monkeypatch.setenv("MYTHEN_PG_SCHEMA", schema)
     from app import auth, db, main
     importlib.reload(main)
     auth._fails.clear()
     db.init()
-    return main, auth, db
+    yield main, auth, db
+    if schema:
+        from app import pg
+        pg.close_pool()
+        import psycopg
+        with psycopg.connect(PG_DSN, autocommit=True) as conn:
+            conn.execute(f'DROP SCHEMA "{schema}" CASCADE')
 
 
 def make_user(db, auth, username, role=None, tenant_id=None, password=PASSWORD, must_change=False, superadmin=False):

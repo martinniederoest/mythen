@@ -20,6 +20,28 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: python -m pytest -q
 
+  # Dieselben Server-Tests gegen Postgres – so läuft Mythen auf Azure Databricks (Lakebase), siehe docs/databricks.md
+  test-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mythen
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"  # Standard-Python der Databricks Apps
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: python -m pytest -q
+        env:
+          MYTHEN_TEST_PG_DSN: "host=localhost port=5432 user=postgres password=postgres dbname=mythen"
+
   # Browser-Tests (Playwright) gegen einen eigenen Server mit Wegwerf-Datenbank, siehe e2e/run.mjs
   e2e:
     runs-on: ubuntu-latest
@@ -41,7 +63,7 @@ jobs:
   # Docker-Image für agadi.ch und den Mac mini: ghcr.io/martinniederoest/mythen:latest (und :<commit>).
   # Pull Requests aus diesem Repo bekommen nur :<commit> – für die Testumgebung agadi.ch/mythen-test.
   image:
-    needs: [test, e2e]
+    needs: [test, test-postgres, e2e]
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:

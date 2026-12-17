@@ -1,7 +1,10 @@
-"""SQLite storage: tenants (Mandanten), users and memberships, sessions, one EA dataset per tenant, history, audit.
+"""Storage: tenants (Mandanten), users and memberships, sessions, one EA dataset per tenant, history, audit.
 
-One file (MYTHEN_DB, default data/mythen.db) keeps everything, so a backup is a copy of that file.
+Standard ist SQLite: one file (MYTHEN_DB, default data/mythen.db) keeps everything, so a backup is a copy of that file.
 The schema version is kept in PRAGMA user_version; migrate() brings older files up to date.
+
+Mit MYTHEN_DB_BACKEND=postgres (Azure Databricks / Lakebase) liegen dieselben Tabellen in Postgres, siehe app/pg.py.
+Der übrige Code merkt davon nichts: tx() liefert in beiden Fällen eine Verbindung mit execute(), lastrowid usw.
 """
 from __future__ import annotations
 
@@ -13,7 +16,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import model
+from . import model, pg
 
 _lock = threading.Lock()
 
@@ -110,10 +113,30 @@ def connect() -> sqlite3.Connection:
     return conn
 
 
+def backend() -> str:
+    return "postgres" if pg.enabled() else "sqlite"
+
+
+@contextmanager
+def _pg_tx():
+    with pg.pool().connection() as raw:
+        conn = pg.Connection(raw)
+        try:
+            yield conn
+            raw.commit()
+        except Exception:
+            raw.rollback()
+            raise
+
+
 @contextmanager
 def tx():
     """One transaction; writes are serialised so the dataset version check cannot race."""
     with _lock:
+        if pg.enabled():
+            with _pg_tx() as conn:
+                yield conn
+            return
         conn = connect()
         try:
             yield conn
@@ -163,7 +186,22 @@ def _migrate_v1(conn) -> None:
         conn.execute(f"DROP TABLE {old}")
 
 
+def _init_postgres() -> None:
+    with _lock, pg.pool().connection() as raw:
+        pg.ensure_schema(raw)
+        fresh = pg.schema_version(raw) == 0
+        pg.set_schema_version(raw, SCHEMA_VERSION)
+        raw.commit()
+    if fresh:
+        with tx() as conn:
+            if conn.execute("SELECT 1 FROM tenants WHERE name = ?", (MUSTER_TENANT,)).fetchone() is None:
+                create_tenant(conn, MUSTER_TENANT, sample=True)
+
+
 def init() -> None:
+    if pg.enabled():
+        _init_postgres()
+        return
     with tx() as conn:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         tables = _tables(conn)
@@ -190,7 +228,7 @@ def create_tenant(conn, name: str, sample: bool = False) -> int:
     return tid
 
 
-def audit(conn: sqlite3.Connection, username: str | None, action: str, detail: str = "",
+def audit(conn, username: str | None, action: str, detail: str = "",
           tenant_id: int | None = None) -> None:
     conn.execute(
         "INSERT INTO audit (ts, tenant_id, username, action, detail) VALUES (?, ?, ?, ?, ?)",

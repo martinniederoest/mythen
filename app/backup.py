@@ -42,7 +42,10 @@ def _copy(src: Path, dst: Path) -> None:
 
 
 def create(kind: str, label: str) -> Path | None:
-    """Sichert die Datenbank als mythen-<kind>-<label>.db. Ohne Datenbank (frische Installation): nichts."""
+    """Sichert die Datenbank als mythen-<kind>-<label>.db. Ohne Datenbank (frische Installation): nichts.
+    Auf Postgres (Lakebase) sichert die Plattform selbst (Point-in-Time-Restore, Branches): hier nichts."""
+    if db.backend() != "sqlite":
+        return None
     src = db.db_path()
     if not src.exists():
         return None
@@ -59,6 +62,8 @@ def prune(kind: str) -> None:
 
 
 def list_backups() -> list[dict]:
+    if db.backend() != "sqlite":
+        return []
     out = []
     for f in backup_dir().glob("mythen-*.db"):
         if not NAME.match(f.name):
@@ -94,6 +99,8 @@ def _stamp() -> str:
 
 def before_start(build: str) -> Path | None:
     """Beim Start: Läuft neuer Code als beim letzten Start, zuerst sichern (vor allfälligen Datenbank-Änderungen)."""
+    if db.backend() != "sqlite":
+        return None
     src = db.db_path()
     if not src.exists():
         return None
@@ -108,6 +115,8 @@ def before_start(build: str) -> Path | None:
 
 def restore(name: str) -> Path:
     """Spielt eine Sicherung zurück. Der aktuelle Stand wird vorher selbst gesichert (vor-wiederherstellung)."""
+    if db.backend() != "sqlite":
+        raise ValueError("Auf Postgres (Lakebase) über Point-in-Time-Restore der Plattform zurückholen.")
     if not NAME.match(name):
         raise ValueError("Unbekannte Sicherung. Namen mit `python -m app.cli list-backups` anzeigen.")
     src = backup_dir() / name

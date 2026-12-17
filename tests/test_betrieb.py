@@ -4,6 +4,8 @@ import sqlite3
 
 from app import backup, cli
 
+from .conftest import ON_POSTGRES, sqlite_only
+
 
 def test_state_endpoint_for_open_browsers(clients):
     a, v, ed = clients["A"], clients["viewer"], clients["editor"]
@@ -28,6 +30,7 @@ def test_build_changes_with_code(env, tmp_path, monkeypatch):
     assert main._build_id() != first
 
 
+@sqlite_only
 def test_backup_before_update_daily_weekly_and_pruning(env):
     _, _, db = env
     assert backup.before_start("build1").name.startswith("mythen-vor-update-")
@@ -50,6 +53,7 @@ def test_backup_before_update_daily_weekly_and_pruning(env):
     conn.close()
 
 
+@sqlite_only
 def test_restore_brings_back_old_state_and_saves_current(clients, capsys):
     a, ed = clients["A"], clients["editor"]
     assert cli.main(["backup"]) == 0
@@ -75,6 +79,9 @@ def test_backup_endpoints_only_for_system_admins(clients):
     root = clients["root"]
     name = root.post("/api/admin/backups").json()["name"]
     listing = root.get("/api/admin/backups").json()
+    if ON_POSTGRES:  # Lakebase sichert selbst
+        assert name is None and listing["backups"] == [] and "Lakebase" in listing["managed"]
+        return
     assert listing["backups"][0]["name"] == name and listing["backups"][0]["kind"] == "manuell"
     assert set(listing["backups"][0]) == {"name", "kind", "size", "createdAt"}
     assert any(e["action"] == "backup_created" for e in root.get("/api/admin/audit").json())

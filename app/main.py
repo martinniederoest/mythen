@@ -9,17 +9,18 @@ import asyncio
 import hashlib
 import json
 import os
+import tempfile
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import archimate, auth, backup, db, excel, model, reference, release, scenarios
+from . import archimate, auth, backup, db, excel, migrate, model, reference, release, scenarios
 
 WEB_DIR = Path(os.environ.get("MYTHEN_WEB_DIR", Path(__file__).resolve().parent.parent / "web"))
 BASE_PATH = os.environ.get("MYTHEN_BASE_PATH", "").rstrip("/")
@@ -34,6 +35,7 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 @asynccontextmanager
 async def lifespan(_app):
+    auth.check_sso_environment()
     try:
         backup.before_start(BUILD)  # neuer Code? zuerst sichern, dann erst die Datenbank anpassen
     except Exception as exc:  # eine fehlgeschlagene Sicherung darf den Start nicht verhindern, aber ins Log
@@ -122,6 +124,8 @@ class LoginIn(BaseModel):
 
 @app.post("/api/login")
 def login(body: LoginIn, request: Request, response: Response):
+    if auth.sso():
+        raise HTTPException(status_code=400, detail="Die Anmeldung läuft über Databricks.")
     username = body.username.strip()
     ip = request.client.host if request.client else None
     if auth.is_throttled(username, ip):
@@ -166,6 +170,8 @@ class PasswordIn(BaseModel):
 
 @app.post("/api/me/password")
 def change_password(body: PasswordIn, request: Request, user=Depends(auth.current_user)):
+    if auth.sso():
+        raise HTTPException(status_code=400, detail="Passwörter verwaltet Entra ID (Anmeldung über Databricks).")
     if not auth.verify_password(user["password_hash"], body.current):
         raise HTTPException(status_code=400, detail="Das aktuelle Passwort stimmt nicht.")
     problem = auth.check_password_rules(body.new)
@@ -757,6 +763,13 @@ def create_user(body: UserIn, access=Depends(auth.require("admin"))):
                             (existing["id"], tid)).fetchone():
                 raise HTTPException(status_code=409, detail="Der Benutzer gehört schon zu diesem Mandanten.")
             user_id = existing["id"]
+        elif auth.sso():
+            # Databricks: Konto im Voraus anlegen (E-Mail wie in Entra ID), Anmeldung später über SSO.
+            user_id = conn.execute(
+                "INSERT INTO users (username, password_hash, is_superadmin, must_change_password, active, created_at) "
+                "VALUES (?, ?, 0, 0, 1, ?)",
+                (body.username.strip().lower(), auth.SSO_PASSWORD_HASH, time.time()),
+            ).lastrowid
         else:
             password = auth.generate_password()
             user_id = conn.execute(
@@ -794,6 +807,8 @@ def update_user(user_id: int, body: UserPatch, access=Depends(auth.require("admi
             conn.execute("UPDATE users SET active = ? WHERE id = ?", (int(body.active), user_id))
             if not body.active:
                 auth.delete_user_sessions(conn, user_id)
+        if body.resetPassword and auth.sso():
+            raise HTTPException(status_code=400, detail="Passwörter verwaltet Entra ID (Anmeldung über Databricks).")
         if body.resetPassword:
             password = auth.generate_password()
             conn.execute("UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?",
@@ -867,24 +882,30 @@ def create_account(body: AccountIn, user=Depends(auth.require_superadmin)):
         raise HTTPException(status_code=422, detail="Wähle mindestens einen Mandanten oder Systemadmin.")
     for role in body.tenants.values():
         _check_role(role)
-    password = auth.generate_password()
+    password = None if auth.sso() else auth.generate_password()
+    username = body.username.strip().lower() if auth.sso() else body.username
     with db.tx() as conn:
-        if conn.execute("SELECT 1 FROM users WHERE username = ?", (body.username,)).fetchone():
+        if conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
             raise HTTPException(status_code=409, detail="Diesen Benutzernamen gibt es schon.")
         known = {r["id"] for r in conn.execute("SELECT id FROM tenants")}
         if any(tid not in known for tid in body.tenants):
             raise HTTPException(status_code=404, detail="Mandant nicht gefunden.")
         uid = conn.execute(
             "INSERT INTO users (username, password_hash, is_superadmin, must_change_password, active, created_at) "
-            "VALUES (?, ?, ?, 1, 1, ?)", (body.username, auth.hash_password(password), int(system_admin), time.time())
+            "VALUES (?, ?, ?, ?, 1, ?)",
+            (username, auth.hash_password(password) if password else auth.SSO_PASSWORD_HASH, int(system_admin),
+             int(password is not None), time.time())
         ).lastrowid
         for tid, role in body.tenants.items():
             conn.execute("INSERT INTO memberships (user_id, tenant_id, role) VALUES (?, ?, ?)", (uid, tid, role))
         db.audit(conn, user["username"], "superadmin_created" if system_admin else "user_created",
-                 body.username + (f" ({len(body.tenants)} Mandanten)" if body.tenants else ""))
+                 username + (f" ({len(body.tenants)} Mandanten)" if body.tenants else ""))
         row = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
         tenants = _tenant_list(conn, uid)
-    return {**auth.public_user(row), "tenants": tenants, "oneTimePassword": password}
+    out = {**auth.public_user(row), "tenants": tenants}
+    if password:
+        out["oneTimePassword"] = password
+    return out
 
 
 @app.put("/api/admin/users/{user_id}/tenants/{tenant_id}")
@@ -935,6 +956,8 @@ def update_account(user_id: int, body: AccountPatch, user=Depends(auth.require_s
             conn.execute("UPDATE users SET active = ? WHERE id = ?", (int(body.active), user_id))
             if not body.active:
                 auth.delete_user_sessions(conn, user_id)
+        if body.resetPassword and auth.sso():
+            raise HTTPException(status_code=400, detail="Passwörter verwaltet Entra ID (Anmeldung über Databricks).")
         if body.resetPassword:
             password = auth.generate_password()
             conn.execute("UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?",
@@ -951,6 +974,8 @@ def update_account(user_id: int, body: AccountPatch, user=Depends(auth.require_s
 def list_backups(user=Depends(auth.require_superadmin)):
     """Nur die Liste (Name, Art, Grösse, Zeit). Herunterladen und Zurückholen bewusst nicht über das Web,
     weil eine Sicherung alle Konten enthält: Zurückholen über `python -m app.cli restore` auf dem Server."""
+    if db.backend() != "sqlite":
+        return {"dir": "", "backups": [], "managed": "Lakebase (Point-in-Time-Restore)"}
     return {"dir": str(backup.backup_dir()), "backups": backup.list_backups()}
 
 
@@ -960,6 +985,36 @@ def create_backup(user=Depends(auth.require_superadmin)):
     with db.tx() as conn:
         db.audit(conn, user["username"], "backup_created", path.name if path else "")
     return {"name": path.name if path else None}
+
+
+MAX_IMPORT_BYTES = int(os.environ.get("MYTHEN_MAX_IMPORT_MB", "200")) * 1024 * 1024
+
+
+@app.post("/api/admin/import-sqlite")
+async def import_sqlite(file: UploadFile = File(...), mapping: str = Form("", max_length=20000),
+                        user=Depends(auth.require_superadmin)):
+    """Umzug (z. B. auf Azure Databricks): SQLite-Sicherung von agadi.ch hochladen; ersetzt alles, aber nur in einer
+    unberührten Installation. Danach gelten die Konten und Rollen aus der Sicherung."""
+    try:
+        names = migrate.parse_mapping(mapping)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "quelle.db"
+        size = 0
+        with path.open("wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_IMPORT_BYTES:
+                    raise HTTPException(status_code=413, detail="Die Sicherung ist zu gross.")
+                out.write(chunk)
+        try:
+            counts = await asyncio.to_thread(migrate.import_sqlite, path, names, by=user["username"])
+        except PermissionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+    return counts
 
 
 @app.get("/api/admin/release")

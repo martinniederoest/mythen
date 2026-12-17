@@ -1,4 +1,7 @@
 // Small wrapper around the server API. Relative URLs: the app works at / (Mac mini) and at /mythen/ (agadi.ch).
+// Anmeldung über Azure Databricks (Entra-SSO): keine eigenen Passwörter, kein Abmelden in der App.
+export const session = { sso: false };
+
 export class ApiError extends Error {
   constructor(status, message, body) {
     super(message);
@@ -38,6 +41,7 @@ function t(path) {
 }
 
 export const api = {
+  session,
   setTenant(id) { tenantId = id; },
   tenant: () => tenantId,
   t,
@@ -46,6 +50,7 @@ export const api = {
   put: (path, json) => request('PUT', path, { json }),
   patch: (path, json) => request('PATCH', path, { json }),
   del: (path) => request('DELETE', path),
+  uploadForm: (path, form) => request('POST', path, { form }),
   upload: (path, file) => {
     const form = new FormData();
     form.append('file', file);
